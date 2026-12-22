@@ -1,3 +1,4 @@
+mod bridge;
 mod browser;
 mod commands;
 mod db;
@@ -183,11 +184,18 @@ pub fn run() {
                 });
             }
 
+            // Start local loopback HTTP bridge for the Chrome companion extension
+            bridge::start_if_enabled(app.handle().clone());
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::save_settings,
+            commands::get_extension_status,
+            commands::get_extension_token,
+            commands::regenerate_extension_token,
+            commands::restart_extension_bridge,
             commands::list_spaces,
             commands::create_space,
             commands::list_sources,

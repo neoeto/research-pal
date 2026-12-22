@@ -196,10 +196,86 @@ impl Default for AppearanceSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ExtensionSettings {
+    #[serde(default = "default_ext_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_ext_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub has_token: bool,
+    #[serde(default = "default_ext_notify")]
+    pub auto_notify: bool,
+}
+
+fn default_ext_enabled() -> bool {
+    true
+}
+fn default_ext_port() -> u16 {
+    47832
+}
+fn default_ext_notify() -> bool {
+    true
+}
+
+impl Default for ExtensionSettings {
+    fn default() -> Self {
+        Self {
+            enabled: default_ext_enabled(),
+            port: default_ext_port(),
+            has_token: false,
+            auto_notify: default_ext_notify(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionBridgeStatus {
+    pub enabled: bool,
+    pub running: bool,
+    pub host: String,
+    pub port: u16,
+    pub has_token: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionIngestedEvent {
+    pub space_id: String,
+    pub source_id: String,
+    pub seq_num: usize,
+    pub title: String,
+    /// "clip" | "page" | "url" | "note" | "append"
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UrlMatchSummary {
+    pub id: String,
+    pub seq_num: usize,
+    pub source_type: String,
+    pub title: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UrlCheckResult {
+    pub url: String,
+    pub snapshot: Option<UrlMatchSummary>,
+    pub clips: Vec<UrlMatchSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub data_root: String,
     pub llm: LlmSettings,
     pub appearance: AppearanceSettings,
+    #[serde(default)]
+    pub extension: ExtensionSettings,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

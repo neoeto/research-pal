@@ -17,6 +17,7 @@ import type {
   ChatMessage,
   ChatSession,
   Citation,
+  ExtensionIngestedEvent,
   JumpTarget,
   SearchHit,
   Source,
@@ -65,7 +66,7 @@ export default function App() {
   const [showSearch, setShowSearch] = useState(false);
   const [settingsModal, setSettingsModal] = useState<{
     open: boolean;
-    tab: "appearance" | "models";
+    tab: "appearance" | "models" | "extension";
   }>({ open: false, tab: "appearance" });
   const [toast, setToast] = useState<string | null>(null);
 
@@ -193,6 +194,48 @@ export default function App() {
       if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     };
   }, [scheduleAutoSynthesis]);
+
+  // Toast & jump events emitted by the Chrome extension HTTP bridge
+  useEffect(() => {
+    const unlisteners: Array<() => void> = [];
+    listen<ExtensionIngestedEvent>("extension-ingested", (ev) => {
+      const { title, kind } = ev.payload;
+      const labelMap: Record<string, string> = {
+        clip: "摘录",
+        append: "追加摘录",
+        page: "网页快照",
+        url: "链接快照",
+        note: "速记",
+      };
+      const kindLabel = labelMap[kind] || "资料";
+      showToast(`已从 Chrome 收录${kindLabel}：「${title}」`);
+    }).then((fn) => unlisteners.push(fn));
+
+    listen<{ spaceId?: string | null; sourceId?: string | null }>(
+      "extension-open-source",
+      async (ev) => {
+        const { spaceId, sourceId } = ev.payload;
+        if (spaceId && spaceId !== activeSpaceIdRef.current) {
+          setActiveSpaceId(spaceId);
+          await loadSpaceData(spaceId);
+        }
+        if (spaceId && sourceId) {
+          try {
+            const detail = await api.getSourceDetail(spaceId, sourceId);
+            setActiveSourceDetail(detail);
+            setCenterTab("reader");
+            setJumpTarget(null);
+          } catch {
+            // ignore if source missing
+          }
+        }
+      }
+    ).then((fn) => unlisteners.push(fn));
+
+    return () => {
+      unlisteners.forEach((fn) => fn());
+    };
+  }, [loadSpaceData, showToast]);
 
   // Native Finder drag-and-drop directly onto main window
   useEffect(() => {

@@ -1,10 +1,12 @@
+use crate::bridge;
 use crate::browser;
 use crate::db;
 use crate::ingest;
 use crate::llm;
 use crate::models::{
-    AppSettings, BrowserWindowStatus, ChatMessage, ChatSession, Citation, SearchHit, Source,
-    SourceDetail, Space, SynthesisDoc,
+    AppSettings, BrowserWindowStatus, ChatMessage, ChatSession, Citation, ExtensionBridgeStatus,
+    ExtensionIngestedEvent, SearchHit, Source, SourceDetail, Space, SynthesisDoc, UrlCheckResult,
+    UrlMatchSummary,
 };
 use crate::storage;
 use base64::Engine;
@@ -14,8 +16,166 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
-fn notify_sources_updated(app: &AppHandle, space_id: &str) {
+#[derive(Debug)]
+pub enum IngestError {
+    Duplicate(Source),
+    ThinContent(String),
+    NotFound(String),
+    BadRequest(String),
+    Other(String),
+}
+
+impl std::fmt::Display for IngestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            IngestError::Duplicate(s) => {
+                write!(f, "DUPLICATE: 资料已存在于当前专题：[{}] {}", s.seq_num, s.title)
+            }
+            IngestError::ThinContent(msg) => write!(f, "THIN_CONTENT: {msg}"),
+            IngestError::NotFound(msg) => write!(f, "{msg}"),
+            IngestError::BadRequest(msg) => write!(f, "{msg}"),
+            IngestError::Other(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+pub fn notify_sources_updated(app: &AppHandle, space_id: &str) {
     let _ = app.emit("sources-updated", space_id.to_string());
+}
+
+pub fn notify_extension_ingested(app: &AppHandle, source: &Source, kind: &str) {
+    let ev = ExtensionIngestedEvent {
+        space_id: source.space_id.clone(),
+        source_id: source.id.clone(),
+        seq_num: source.seq_num,
+        title: source.title.clone(),
+        kind: kind.to_string(),
+    };
+    let _ = app.emit("extension-ingested", ev);
+}
+
+pub fn normalize_url_for_compare(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Ok(mut parsed) = url::Url::parse(trimmed) {
+        parsed.set_fragment(None);
+        let mut s = parsed.to_string();
+        if s.ends_with('/') && parsed.path() == "/" {
+            s.pop();
+        }
+        return s.to_ascii_lowercase();
+    }
+    trimmed.trim_end_matches('/').to_ascii_lowercase()
+}
+
+pub fn merge_tags(existing: &[String], generated: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::<String>::new();
+    for t in existing.iter().chain(generated.iter()) {
+        let cleaned = t.trim();
+        if cleaned.is_empty() {
+            continue;
+        }
+        let key = cleaned.to_lowercase();
+        if seen.insert(key) {
+            out.push(cleaned.to_string());
+        }
+        if out.len() >= 12 {
+            break;
+        }
+    }
+    out
+}
+
+pub fn source_to_match_summary(s: &Source) -> UrlMatchSummary {
+    UrlMatchSummary {
+        id: s.id.clone(),
+        seq_num: s.seq_num,
+        source_type: s.source_type.clone(),
+        title: s.title.clone(),
+        created_at: s.created_at.clone(),
+    }
+}
+
+pub fn check_url_in_space(space_dir: &Path, url: &str) -> Result<UrlCheckResult, String> {
+    let conn = db::open_space_db(space_dir)?;
+    let sources = db::list_sources(&conn)?;
+    let target = normalize_url_for_compare(url);
+    let mut snapshot: Option<UrlMatchSummary> = None;
+    let mut clips: Vec<UrlMatchSummary> = Vec::new();
+
+    for s in sources {
+        if let Some(ref existing_url) = s.url {
+            if normalize_url_for_compare(existing_url) == target {
+                if s.source_type == "web" && snapshot.is_none() {
+                    snapshot = Some(source_to_match_summary(&s));
+                } else if s.source_type != "web" {
+                    clips.push(source_to_match_summary(&s));
+                }
+            }
+        }
+    }
+
+    Ok(UrlCheckResult {
+        url: url.to_string(),
+        snapshot,
+        clips,
+    })
+}
+
+pub fn read_settings_and_space_dir(space_id: &str) -> Result<(AppSettings, PathBuf), String> {
+    let settings = storage::load_settings();
+    let dir = storage::find_space_dir(&settings.data_root, space_id)?;
+    Ok((settings, dir))
+}
+
+#[tauri::command]
+pub fn get_settings() -> AppSettings {
+    storage::load_settings()
+}
+
+#[tauri::command]
+pub fn save_settings(
+    app: AppHandle,
+    settings: AppSettings,
+    chat_api_key: Option<String>,
+    embedding_api_key: Option<String>,
+) -> Result<AppSettings, String> {
+    if let Some(k) = chat_api_key {
+        storage::set_keychain_secret("chat_api_key", &k)?;
+    }
+    if let Some(k) = embedding_api_key {
+        storage::set_keychain_secret("embedding_api_key", &k)?;
+    }
+    let mut updated = settings;
+    updated.llm.has_chat_api_key = storage::get_keychain_secret("chat_api_key").is_some();
+    updated.llm.has_embedding_api_key = storage::get_keychain_secret("embedding_api_key").is_some();
+    updated.extension.has_token = storage::get_keychain_secret("extension_token").is_some();
+    storage::save_settings(&updated)?;
+    let _ = app.emit("settings-updated", &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn get_extension_status() -> ExtensionBridgeStatus {
+    bridge::get_status()
+}
+
+#[tauri::command]
+pub fn get_extension_token() -> Result<String, String> {
+    storage::ensure_extension_token()
+}
+
+#[tauri::command]
+pub fn regenerate_extension_token() -> Result<String, String> {
+    let token = storage::regenerate_extension_token()?;
+    bridge::refresh_token_flag();
+    Ok(token)
+}
+
+#[tauri::command]
+pub async fn restart_extension_bridge(app: AppHandle) -> Result<ExtensionBridgeStatus, String> {
+    let settings = storage::load_settings();
+    bridge::restart(app, settings.extension).await
 }
 
 #[tauri::command]
@@ -52,38 +212,6 @@ pub fn show_main_window(app: AppHandle) -> Result<(), String> {
         let _ = win.set_focus();
     }
     Ok(())
-}
-
-fn read_settings_and_space_dir(space_id: &str) -> Result<(AppSettings, PathBuf), String> {
-    let settings = storage::load_settings();
-    let dir = storage::find_space_dir(&settings.data_root, space_id)?;
-    Ok((settings, dir))
-}
-
-#[tauri::command]
-pub fn get_settings() -> AppSettings {
-    storage::load_settings()
-}
-
-#[tauri::command]
-pub fn save_settings(
-    app: AppHandle,
-    settings: AppSettings,
-    chat_api_key: Option<String>,
-    embedding_api_key: Option<String>,
-) -> Result<AppSettings, String> {
-    if let Some(k) = chat_api_key {
-        storage::set_keychain_secret("chat_api_key", &k)?;
-    }
-    if let Some(k) = embedding_api_key {
-        storage::set_keychain_secret("embedding_api_key", &k)?;
-    }
-    let mut updated = settings;
-    updated.llm.has_chat_api_key = storage::get_keychain_secret("chat_api_key").is_some();
-    updated.llm.has_embedding_api_key = storage::get_keychain_secret("embedding_api_key").is_some();
-    storage::save_settings(&updated)?;
-    let _ = app.emit("settings-updated", &updated);
-    Ok(updated)
 }
 
 #[tauri::command]
@@ -139,7 +267,7 @@ pub fn get_source_detail(space_id: String, source_id: String) -> Result<SourceDe
     })
 }
 
-fn strip_frontmatter(md: &str) -> &str {
+pub fn strip_frontmatter(md: &str) -> &str {
     if let Some(rest) = md.strip_prefix("---\n") {
         if let Some(end_idx) = rest.find("\n---\n") {
             return &rest[end_idx + 5..];
@@ -187,7 +315,7 @@ async fn index_and_summarize_source(
     let sum = llm::summarize_source(&settings.llm, &source.title, full_text).await;
     source.summary = sum.summary;
     source.key_points = sum.key_points;
-    source.tags = sum.tags;
+    source.tags = merge_tags(&source.tags, &sum.tags);
     source.status = "ready".to_string();
 
     // Update readable markdown frontmatter with summary & tags
@@ -364,7 +492,7 @@ pub async fn add_url_source(
     Ok(saved)
 }
 
-async fn save_web_snapshot(
+pub async fn save_web_snapshot(
     settings: &AppSettings,
     dir: &Path,
     space_id: &str,
@@ -373,42 +501,349 @@ async fn save_web_snapshot(
     html: &str,
     text: &str,
 ) -> Result<Source, String> {
-    storage::ensure_space_dirs(dir)?;
-    let conn = db::open_space_db(dir)?;
-    let seq_num = db::next_seq_num(&conn);
-    drop(conn);
+    save_web_snapshot_ex(settings, dir, space_id, url, title, html, text, &[], None, None, false)
+        .await
+        .map_err(|e| e.to_string())
+}
 
-    let id = Uuid::new_v4().to_string();
-    let snap_path = dir.join("raw").join("snapshots").join(format!("{id}.html"));
-    fs::write(&snap_path, html).map_err(|e| e.to_string())?;
-
+#[allow(clippy::too_many_arguments)]
+pub async fn save_web_snapshot_ex(
+    settings: &AppSettings,
+    dir: &Path,
+    space_id: &str,
+    url: &str,
+    title: &str,
+    html: &str,
+    text: &str,
+    tags: &[String],
+    note: Option<&str>,
+    overwrite_source_id: Option<&str>,
+    check_duplicate: bool,
+) -> Result<Source, IngestError> {
+    storage::ensure_space_dirs(dir).map_err(IngestError::Other)?;
+    let full_text = if let Some(n) = note.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        format!("> **收录备注**：{n}\n\n{text}")
+    } else {
+        text.to_string()
+    };
+    let hash = ingest::sha256_hex(full_text.as_bytes());
     let host = url::Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(|h| h.to_string()))
         .unwrap_or_else(|| url.to_string());
+
+    let (id, seq_num, merged_tags) = {
+        let conn = db::open_space_db(dir).map_err(IngestError::Other)?;
+        if let Some(target_id) = overwrite_source_id {
+            let existing = db::get_source(&conn, target_id)
+                .map_err(IngestError::Other)?
+                .ok_or_else(|| IngestError::NotFound(format!("未找到要覆盖的资料: {target_id}")))?;
+            (
+                existing.id,
+                existing.seq_num,
+                merge_tags(&existing.tags, tags),
+            )
+        } else {
+            if check_duplicate {
+                let norm_target = normalize_url_for_compare(url);
+                let existing = db::list_sources(&conn).map_err(IngestError::Other)?.into_iter().find(|s| {
+                    if s.source_type == "web" {
+                        if let Some(ref eu) = s.url {
+                            if normalize_url_for_compare(eu) == norm_target {
+                                return true;
+                            }
+                        }
+                    }
+                    s.content_hash == hash && s.source_type == "web"
+                });
+                if let Some(dup) = existing {
+                    return Err(IngestError::Duplicate(dup));
+                }
+            }
+            (Uuid::new_v4().to_string(), db::next_seq_num(&conn), merge_tags(tags, &[]))
+        }
+    };
+
+    let snap_path = dir.join("raw").join("snapshots").join(format!("{id}.html"));
+    fs::write(&snap_path, html).map_err(|e| IngestError::Other(e.to_string()))?;
+
+    let final_title = if title.trim().is_empty() {
+        host.clone()
+    } else {
+        title.trim().to_string()
+    };
 
     let source = Source {
         id: id.clone(),
         space_id: space_id.to_string(),
         seq_num,
         source_type: "web".to_string(),
-        title: title.trim().to_string(),
+        title: final_title,
         author_or_origin: host,
         url: Some(url.to_string()),
         raw_path: Some(snap_path.to_string_lossy().to_string()),
         md_path: String::new(),
-        lang: ingest::detect_lang(text),
-        tags: vec![],
+        lang: ingest::detect_lang(&full_text),
+        tags: merged_tags,
         summary: String::new(),
         key_points: vec![],
         page_count: None,
         selected: true,
         status: "indexing".to_string(),
-        content_hash: ingest::sha256_hex(text.as_bytes()),
+        content_hash: hash,
         created_at: Utc::now().to_rfc3339(),
     };
-    let chunks = ingest::chunk_text(&id, text, "§");
-    index_and_summarize_source(settings, dir, source, chunks, text).await
+    let chunks = ingest::chunk_text(&id, &full_text, "§");
+    index_and_summarize_source(settings, dir, source, chunks, &full_text)
+        .await
+        .map_err(IngestError::Other)
+}
+
+fn format_clip_block(
+    selection_body: &str,
+    note: Option<&str>,
+    page_title: &str,
+    url: &str,
+    include_header: bool,
+) -> String {
+    let quoted = selection_body
+        .trim()
+        .lines()
+        .map(|l| if l.trim().is_empty() { ">".to_string() } else { format!("> {l}") })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let mut out = String::new();
+    if include_header {
+        let ts = Utc::now().format("%Y-%m-%d %H:%M UTC");
+        out.push_str(&format!("### 摘录 · {ts}\n\n"));
+    }
+    out.push_str(&quoted);
+    if let Some(n) = note.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        out.push_str("\n\n**备注**：");
+        out.push_str(n);
+    }
+    if !include_header && !url.trim().is_empty() {
+        let label = if page_title.trim().is_empty() {
+            url.trim()
+        } else {
+            page_title.trim()
+        };
+        out.push_str(&format!("\n\n---\n来源：[{label}]({})\n", url.trim()));
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn ingest_clip_source(
+    settings: &AppSettings,
+    dir: &Path,
+    space_id: &str,
+    url: &str,
+    page_title: &str,
+    custom_title: Option<&str>,
+    selection: &str,
+    selection_md: Option<&str>,
+    note: Option<&str>,
+    tags: &[String],
+    append_to_source_id: Option<&str>,
+) -> Result<(Source, bool), IngestError> {
+    let body_raw = selection_md
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| selection.trim());
+    if body_raw.is_empty() {
+        return Err(IngestError::BadRequest("摘录内容不能为空".to_string()));
+    }
+
+    let mut base_tags = vec!["网页摘录".to_string()];
+    base_tags.extend(tags.iter().cloned());
+
+    if let Some(target_id) = append_to_source_id.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        let conn = db::open_space_db(dir).map_err(IngestError::Other)?;
+        let mut existing = db::get_source(&conn, target_id)
+            .map_err(IngestError::Other)?
+            .ok_or_else(|| IngestError::NotFound(format!("未找到要追加的摘录: {target_id}")))?;
+        drop(conn);
+        if !matches!(existing.source_type.as_str(), "note" | "md" | "txt") {
+            return Err(IngestError::BadRequest("仅支持追加到笔记/Markdown 类型的摘录资料".to_string()));
+        }
+        let prev_raw = fs::read_to_string(&existing.md_path).unwrap_or_default();
+        let prev_body = strip_frontmatter(&prev_raw).trim();
+        let block = format_clip_block(body_raw, note, page_title, url, true);
+        let merged_body = if prev_body.is_empty() {
+            block
+        } else {
+            format!("{prev_body}\n\n---\n\n{block}")
+        };
+        existing.tags = merge_tags(&existing.tags, &base_tags);
+        existing.lang = ingest::detect_lang(&merged_body);
+        existing.content_hash = ingest::sha256_hex(merged_body.as_bytes());
+        existing.status = "indexing".to_string();
+        if existing.url.is_none() && !url.trim().is_empty() {
+            existing.url = Some(url.trim().to_string());
+        }
+        let chunks = ingest::chunk_text(&existing.id, &merged_body, "§");
+        let saved = index_and_summarize_source(settings, dir, existing, chunks, &merged_body)
+            .await
+            .map_err(IngestError::Other)?;
+        return Ok((saved, true));
+    }
+
+    let content = format_clip_block(body_raw, note, page_title, url, false);
+    let hash = ingest::sha256_hex(content.as_bytes());
+    let conn = db::open_space_db(dir).map_err(IngestError::Other)?;
+    if let Some(dup) = db::find_duplicate_source(&conn, &hash, None) {
+        return Err(IngestError::Duplicate(dup));
+    }
+    let seq_num = db::next_seq_num(&conn);
+    drop(conn);
+
+    let host = url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_string()))
+        .unwrap_or_else(|| "Chrome 摘录".to_string());
+    let title = custom_title
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| {
+            if !page_title.trim().is_empty() {
+                format!("摘录 · {}", page_title.trim().chars().take(48).collect::<String>())
+            } else {
+                selection.trim().chars().take(48).collect::<String>()
+            }
+        });
+
+    let id = Uuid::new_v4().to_string();
+    let source = Source {
+        id: id.clone(),
+        space_id: space_id.to_string(),
+        seq_num,
+        source_type: "note".to_string(),
+        title,
+        author_or_origin: host,
+        url: if url.trim().is_empty() {
+            None
+        } else {
+            Some(url.trim().to_string())
+        },
+        raw_path: None,
+        md_path: String::new(),
+        lang: ingest::detect_lang(&content),
+        tags: merge_tags(&base_tags, &[]),
+        summary: String::new(),
+        key_points: vec![],
+        page_count: None,
+        selected: true,
+        status: "indexing".to_string(),
+        content_hash: hash,
+        created_at: Utc::now().to_rfc3339(),
+    };
+    let chunks = ingest::chunk_text(&id, &content, "§");
+    let saved = index_and_summarize_source(settings, dir, source, chunks, &content)
+        .await
+        .map_err(IngestError::Other)?;
+    Ok((saved, false))
+}
+
+pub async fn ingest_note_source(
+    settings: &AppSettings,
+    dir: &Path,
+    space_id: &str,
+    title: Option<&str>,
+    content: &str,
+    url: Option<&str>,
+    tags: &[String],
+) -> Result<Source, IngestError> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Err(IngestError::BadRequest("笔记内容不能为空".to_string()));
+    }
+    let final_body = if let Some(u) = url.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        format!("{trimmed}\n\n---\n关联网页：[{u}]({u})")
+    } else {
+        trimmed.to_string()
+    };
+    let hash = ingest::sha256_hex(final_body.as_bytes());
+    let conn = db::open_space_db(dir).map_err(IngestError::Other)?;
+    if let Some(dup) = db::find_duplicate_source(&conn, &hash, None) {
+        return Err(IngestError::Duplicate(dup));
+    }
+    let seq_num = db::next_seq_num(&conn);
+    drop(conn);
+
+    let final_title = title
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| {
+            trimmed
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .map(|l| l.trim().trim_start_matches('#').trim().chars().take(48).collect())
+                .unwrap_or_else(|| "浏览器速记".to_string())
+        });
+    let host = url
+        .and_then(|u| url::Url::parse(u).ok())
+        .and_then(|u| u.host_str().map(|h| h.to_string()))
+        .unwrap_or_else(|| "Chrome 速记".to_string());
+
+    let id = Uuid::new_v4().to_string();
+    let source = Source {
+        id: id.clone(),
+        space_id: space_id.to_string(),
+        seq_num,
+        source_type: "note".to_string(),
+        title: final_title,
+        author_or_origin: host,
+        url: url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        raw_path: None,
+        md_path: String::new(),
+        lang: ingest::detect_lang(&final_body),
+        tags: merge_tags(tags, &[]),
+        summary: String::new(),
+        key_points: vec![],
+        page_count: None,
+        selected: true,
+        status: "indexing".to_string(),
+        content_hash: hash,
+        created_at: Utc::now().to_rfc3339(),
+    };
+    let chunks = ingest::chunk_text(&id, &final_body, "§");
+    index_and_summarize_source(settings, dir, source, chunks, &final_body)
+        .await
+        .map_err(IngestError::Other)
+}
+
+pub async fn ingest_url_source_with_tags(
+    settings: &AppSettings,
+    dir: &Path,
+    space_id: &str,
+    url: &str,
+    custom_title: Option<&str>,
+    tags: &[String],
+) -> Result<Source, IngestError> {
+    {
+        let conn = db::open_space_db(dir).map_err(IngestError::Other)?;
+        if let Some(dup) = db::find_duplicate_source(&conn, "", Some(url)) {
+            return Err(IngestError::Duplicate(dup));
+        }
+    }
+    let (fetched_title, html, text) = ingest::fetch_static_url(url)
+        .await
+        .map_err(IngestError::Other)?;
+    if text.trim().chars().count() < 120 {
+        return Err(IngestError::ThinContent(
+            "该网页正文过少，可能需要登录或 JS 渲染，请在 Chrome 中打开该页面后使用「收录整个网页」。".to_string(),
+        ));
+    }
+    let title = custom_title
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&fetched_title);
+    save_web_snapshot_ex(settings, dir, space_id, url, title, &html, &text, tags, None, None, true)
+        .await
 }
 
 #[tauri::command]

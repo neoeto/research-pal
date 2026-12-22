@@ -25,6 +25,7 @@ pub fn load_settings() -> AppSettings {
         if let Ok(mut parsed) = serde_json::from_str::<AppSettings>(&raw) {
             parsed.llm.has_chat_api_key = get_keychain_secret("chat_api_key").is_some();
             parsed.llm.has_embedding_api_key = get_keychain_secret("embedding_api_key").is_some();
+            parsed.extension.has_token = get_keychain_secret("extension_token").is_some();
             return parsed;
         }
     }
@@ -32,10 +33,31 @@ pub fn load_settings() -> AppSettings {
         data_root: default_data_root().to_string_lossy().to_string(),
         llm: Default::default(),
         appearance: Default::default(),
+        extension: Default::default(),
     };
     def.llm.has_chat_api_key = get_keychain_secret("chat_api_key").is_some();
     def.llm.has_embedding_api_key = get_keychain_secret("embedding_api_key").is_some();
+    def.extension.has_token = get_keychain_secret("extension_token").is_some();
     def
+}
+
+pub fn generate_extension_token() -> String {
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
+pub fn ensure_extension_token() -> Result<String, String> {
+    if let Some(existing) = get_keychain_secret("extension_token") {
+        if existing.len() >= 32 {
+            return Ok(existing);
+        }
+    }
+    regenerate_extension_token()
+}
+
+pub fn regenerate_extension_token() -> Result<String, String> {
+    let token = generate_extension_token();
+    set_keychain_secret("extension_token", &token)?;
+    Ok(token)
 }
 
 pub fn save_settings(settings: &AppSettings) -> Result<(), String> {

@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "research-pal 网页收集助手",
+  "version": "0.1.0",
+  "description": "将网页选中文本、完整渲染快照与链接一键收录到 research-pal 本地专题。",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "storage",
+    "scripting",
+    "notifications",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "research-pal",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "clip-selection": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "将选中文本添加到默认专题"
+    },
+    "save-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "将整个网页保存到默认专题"
+    }
+  }
+}

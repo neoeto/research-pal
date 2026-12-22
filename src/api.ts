@@ -4,6 +4,7 @@ import type {
   BrowserWindowStatus,
   ChatMessage,
   ChatSession,
+  ExtensionBridgeStatus,
   SearchHit,
   Source,
   SourceDetail,
@@ -143,4 +144,11 @@ export const api = {
   toggleQuickDrop: () => invoke<boolean>("toggle_quick_drop"),
   hideQuickDrop: () => invoke<void>("hide_quick_drop"),
   showMainWindow: () => invoke<void>("show_main_window"),
+
+  getExtensionStatus: () =>
+    invoke<ExtensionBridgeStatus>("get_extension_status"),
+  getExtensionToken: () => invoke<string>("get_extension_token"),
+  regenerateExtensionToken: () => invoke<string>("regenerate_extension_token"),
+  restartExtensionBridge: () =>
+    invoke<ExtensionBridgeStatus>("restart_extension_bridge"),
 };

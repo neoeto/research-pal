@@ -1,10 +1,11 @@
-import React, { useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "../api";
 import { SOLID_SWATCHES, WALLPAPERS, isHexDark } from "../appearance";
-import type { AppSettings, Space } from "../types";
+import type { AppSettings, ExtensionBridgeStatus, Space } from "../types";
 import { Select } from "./Select";
 
 interface SettingsModalProps {
-  initialTab: "appearance" | "models";
+  initialTab: "appearance" | "models" | "extension";
   settings: AppSettings;
   activeSpace: Space | null;
   onChangeAppearance: (next: AppSettings["appearance"]) => void;
@@ -26,12 +27,107 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onRebuildIndex,
   onClose,
 }) => {
-  const [tab, setTab] = useState<"appearance" | "models">(initialTab);
+  const [tab, setTab] = useState<"appearance" | "models" | "extension">(initialTab);
   const [llm, setLlm] = useState(settings.llm);
   const [chatKeyInput, setChatKeyInput] = useState("");
   const [embedKeyInput, setEmbedKeyInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
+
+  // Extension bridge state
+  const [ext, setExt] = useState(
+    settings.extension ?? {
+      enabled: true,
+      port: 47832,
+      hasToken: false,
+      autoNotify: true,
+    }
+  );
+  const [extStatus, setExtStatus] = useState<ExtensionBridgeStatus | null>(null);
+  const [extToken, setExtToken] = useState<string>("");
+  const [showToken, setShowToken] = useState(false);
+  const [extBusy, setExtBusy] = useState(false);
+  const [extFeedback, setExtFeedback] = useState<{
+    kind: "ok" | "err";
+    text: string;
+  } | null>(null);
+
+  const loadExtensionMeta = useCallback(async () => {
+    try {
+      const [st, tok] = await Promise.all([
+        api.getExtensionStatus(),
+        api.getExtensionToken(),
+      ]);
+      setExtStatus(st);
+      setExtToken(tok);
+    } catch (e) {
+      setExtFeedback({ kind: "err", text: `读取插件桥接状态失败：${e}` });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === "extension") {
+      loadExtensionMeta();
+    }
+  }, [tab, loadExtensionMeta]);
+
+  const handleApplyExtension = async (nextExt = ext) => {
+    setExtBusy(true);
+    setExtFeedback(null);
+    try {
+      const port = Math.min(65535, Math.max(1024, Number(nextExt.port) || 47832));
+      const normalized = { ...nextExt, port };
+      setExt(normalized);
+      await onSaveSettings({ ...settings, extension: normalized });
+      const st = await api.restartExtensionBridge();
+      setExtStatus(st);
+      if (st.error) {
+        setExtFeedback({ kind: "err", text: st.error });
+      } else if (st.running) {
+        setExtFeedback({
+          kind: "ok",
+          text: `桥接服务已就绪：http://${st.host}:${st.port}`,
+        });
+      } else {
+        setExtFeedback({ kind: "ok", text: "已停用本地桥接服务" });
+      }
+    } catch (e) {
+      setExtFeedback({ kind: "err", text: String(e) });
+    } finally {
+      setExtBusy(false);
+    }
+  };
+
+  const handleCopyToken = async () => {
+    if (!extToken) return;
+    try {
+      await navigator.clipboard.writeText(extToken);
+      setExtFeedback({ kind: "ok", text: "已复制配对令牌，请粘贴到 Chrome 插件设置中" });
+    } catch {
+      setShowToken(true);
+      setExtFeedback({ kind: "err", text: "自动复制失败，已明文显示供手动复制" });
+    }
+  };
+
+  const handleRegenerateToken = async () => {
+    setExtBusy(true);
+    setExtFeedback(null);
+    try {
+      const fresh = await api.regenerateExtensionToken();
+      setExtToken(fresh);
+      setShowToken(true);
+      const st = await api.getExtensionStatus();
+      setExtStatus(st);
+      setExtFeedback({
+        kind: "ok",
+        text: "已生成新令牌并立即生效，请在 Chrome 插件中更新",
+      });
+    } catch (e) {
+      setExtFeedback({ kind: "err", text: String(e) });
+    } finally {
+      setExtBusy(false);
+    }
+  };
   const fileInputRef = useRef<HTMLInputElement>(null);
   const colorInputRef = useRef<HTMLInputElement>(null);
   const ap = settings.appearance;
@@ -108,6 +204,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               [
                 ["appearance", "外观与背景"],
                 ["models", "模型与存储"],
+                ["extension", "浏览器插件"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -454,7 +551,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </span>
             </div>
           </div>
-        ) : (
+        ) : tab === "models" ? (
           <div className="p-5 space-y-4 rp-scroll text-[12.5px]">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -678,6 +775,278 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 {rebuilding ? "重建中..." : "重建 SQLite 索引"}
               </button>
+            </div>
+          </div>
+        ) : (
+          <div className="p-5 space-y-4 rp-scroll text-[12.5px]">
+            {/* Bridge status card */}
+            <div
+              className="rounded-xl border p-4 space-y-3"
+              style={{
+                background: "var(--rp-surface-subtle)",
+                borderColor: "var(--rp-border)",
+              }}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{
+                        background: extStatus?.running
+                          ? "#2E8A4A"
+                          : extStatus?.error
+                          ? "#C0392B"
+                          : "var(--rp-text-muted)",
+                      }}
+                    />
+                    <span
+                      className="text-[13.5px] font-semibold"
+                      style={{ color: "var(--rp-text)" }}
+                    >
+                      Chrome 插件本地桥接
+                    </span>
+                  </div>
+                  <div
+                    className="text-[11.5px] font-mono-ed pl-4"
+                    style={{ color: "var(--rp-text-secondary)" }}
+                  >
+                    {extStatus?.running
+                      ? `运行中 · http://${extStatus.host}:${extStatus.port}`
+                      : extStatus?.error
+                      ? extStatus.error
+                      : "已停用（仅监听 127.0.0.1 本机回环）"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={ext.enabled}
+                  data-on={ext.enabled ? "true" : "false"}
+                  className="rp-switch"
+                  disabled={extBusy}
+                  onClick={() => {
+                    const next = { ...ext, enabled: !ext.enabled };
+                    setExt(next);
+                    handleApplyExtension(next);
+                  }}
+                />
+              </div>
+
+              <div
+                className="pt-2.5 border-t flex items-center justify-between gap-3"
+                style={{ borderColor: "var(--rp-border)" }}
+              >
+                <div>
+                  <div className="font-medium" style={{ color: "var(--rp-text)" }}>
+                    收录时显示桌面端通知
+                  </div>
+                  <div
+                    className="text-[11px]"
+                    style={{ color: "var(--rp-text-muted)" }}
+                  >
+                    从 Chrome 摘录或保存网页时在主窗口底部提示
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={ext.autoNotify}
+                  data-on={ext.autoNotify ? "true" : "false"}
+                  className="rp-switch"
+                  disabled={extBusy}
+                  onClick={() => {
+                    const next = { ...ext, autoNotify: !ext.autoNotify };
+                    setExt(next);
+                    onSaveSettings({ ...settings, extension: next });
+                  }}
+                />
+              </div>
+
+              <div
+                className="pt-2.5 border-t flex items-center gap-2.5"
+                style={{ borderColor: "var(--rp-border)" }}
+              >
+                <span
+                  className="text-[12px] shrink-0"
+                  style={{ color: "var(--rp-text-secondary)" }}
+                >
+                  监听端口
+                </span>
+                <input
+                  type="number"
+                  min={1024}
+                  max={65535}
+                  value={ext.port}
+                  onChange={(e) =>
+                    setExt({ ...ext, port: Number(e.target.value) || 47832 })
+                  }
+                  className="w-28 h-8 px-2.5 rounded-md border font-mono-ed text-[12px] outline-none"
+                  style={{
+                    background: "var(--rp-canvas)",
+                    borderColor: "var(--rp-border)",
+                    color: "var(--rp-text)",
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={extBusy}
+                  onClick={() => handleApplyExtension(ext)}
+                  className="h-8 px-3 rounded-md text-[12px] font-medium disabled:opacity-50 cursor-pointer"
+                  style={{
+                    background: "var(--rp-accent)",
+                    color: "var(--rp-accent-fg)",
+                  }}
+                >
+                  应用并重启
+                </button>
+              </div>
+            </div>
+
+            {/* Pairing Token Card */}
+            <div
+              className="rounded-xl border p-4 space-y-2.5"
+              style={{
+                background: "var(--rp-surface-subtle)",
+                borderColor: "var(--rp-border)",
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <span
+                  className="font-semibold"
+                  style={{ color: "var(--rp-text)" }}
+                >
+                  配对令牌（Bearer Token）
+                </span>
+                <span
+                  className="text-[10.5px] px-1.5 py-0.5 rounded font-mono-ed"
+                  style={{
+                    background: "var(--rp-ok-bg)",
+                    color: "var(--rp-ok-fg)",
+                  }}
+                >
+                  存 Keychain
+                </span>
+              </div>
+              <div
+                className="text-[11.5px]"
+                style={{ color: "var(--rp-text-secondary)" }}
+              >
+                所有业务接口校验此令牌与扩展 Origin，防止任意网页访问你的本地专题数据。
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  readOnly
+                  type={showToken ? "text" : "password"}
+                  value={extToken}
+                  placeholder="正在读取令牌..."
+                  className="flex-1 min-w-0 h-8 px-2.5 rounded-md border font-mono-ed text-[11.5px] outline-none"
+                  style={{
+                    background: "var(--rp-canvas)",
+                    borderColor: "var(--rp-border)",
+                    color: "var(--rp-text)",
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowToken((v) => !v)}
+                  className="h-8 px-2.5 rounded-md border text-[11.5px] cursor-pointer"
+                  style={{
+                    borderColor: "var(--rp-border-strong)",
+                    color: "var(--rp-text-secondary)",
+                    background: "var(--rp-surface)",
+                  }}
+                >
+                  {showToken ? "隐藏" : "显示"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyToken}
+                  className="h-8 px-3 rounded-md text-[11.5px] font-medium cursor-pointer"
+                  style={{
+                    background: "var(--rp-accent)",
+                    color: "var(--rp-accent-fg)",
+                  }}
+                >
+                  复制令牌
+                </button>
+                <button
+                  type="button"
+                  disabled={extBusy}
+                  onClick={handleRegenerateToken}
+                  className="h-8 px-2.5 rounded-md border text-[11.5px] disabled:opacity-50 cursor-pointer"
+                  style={{
+                    borderColor: "var(--rp-border-strong)",
+                    color: "var(--rp-text)",
+                    background: "var(--rp-surface)",
+                  }}
+                >
+                  重置
+                </button>
+              </div>
+            </div>
+
+            {extFeedback && (
+              <div
+                className="rounded-lg border px-3 py-2 text-[12px]"
+                style={{
+                  background:
+                    extFeedback.kind === "ok"
+                      ? "var(--rp-ok-bg)"
+                      : "var(--rp-danger-bg)",
+                  borderColor:
+                    extFeedback.kind === "ok"
+                      ? "var(--rp-ok-border)"
+                      : "var(--rp-danger-border)",
+                  color:
+                    extFeedback.kind === "ok"
+                      ? "var(--rp-ok-fg)"
+                      : "var(--rp-danger-fg)",
+                }}
+              >
+                {extFeedback.text}
+              </div>
+            )}
+
+            {/* Install guide */}
+            <div
+              className="rounded-xl border p-4 space-y-2"
+              style={{
+                borderColor: "var(--rp-border)",
+                background: "var(--rp-canvas)",
+              }}
+            >
+              <div className="font-semibold" style={{ color: "var(--rp-text)" }}>
+                加载 Chrome 扩展指引
+              </div>
+              <ol
+                className="list-decimal pl-5 space-y-1 text-[12px]"
+                style={{ color: "var(--rp-text-secondary)" }}
+              >
+                <li>
+                  在项目目录构建插件：
+                  <code className="px-1 py-0.5 rounded bg-black/5 dark:bg-white/10 font-mono-ed text-[11px]">
+                    cd extension &amp;&amp; pnpm build
+                  </code>
+                </li>
+                <li>
+                  打开 Chrome 地址栏访问{" "}
+                  <code className="px-1 py-0.5 rounded bg-black/5 dark:bg-white/10 font-mono-ed text-[11px]">
+                    chrome://extensions
+                  </code>
+                  ，开启右上角「开发者模式」。
+                </li>
+                <li>
+                  点击「加载已解压的扩展程序」，选择仓库中的{" "}
+                  <code className="px-1 py-0.5 rounded bg-black/5 dark:bg-white/10 font-mono-ed text-[11px]">
+                    extension/dist
+                  </code>{" "}
+                  目录。
+                </li>
+                <li>
+                  打开插件设置页，粘贴上方复制的配对令牌并点击「测试连接」。
+                </li>
+              </ol>
             </div>
           </div>
         )}

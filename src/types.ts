@@ -120,10 +120,35 @@ export interface AppearanceSettings {
   bgIntensity: number;
 }
 
+export interface ExtensionSettings {
+  enabled: boolean;
+  port: number;
+  hasToken: boolean;
+  autoNotify: boolean;
+}
+
+export interface ExtensionBridgeStatus {
+  enabled: boolean;
+  running: boolean;
+  host: string;
+  port: number;
+  hasToken: boolean;
+  error?: string | null;
+}
+
+export interface ExtensionIngestedEvent {
+  spaceId: string;
+  sourceId: string;
+  seqNum: number;
+  title: string;
+  kind: "clip" | "page" | "url" | "note" | "append" | string;
+}
+
 export interface AppSettings {
   dataRoot: string;
   llm: LlmSettings;
   appearance: AppearanceSettings;
+  extension: ExtensionSettings;
 }
 
 export interface BrowserWindowStatus {
