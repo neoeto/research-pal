@@ -141,6 +141,37 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [settingsModal.open, showSearch]);
 
+  // Track macOS fullscreen state so overlay titlebar traffic-light inset collapses cleanly
+  useEffect(() => {
+    const win = getCurrentWindow();
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    const syncFullscreen = () => {
+      win
+        .isFullscreen()
+        .then((fs) => {
+          if (!disposed) {
+            document.documentElement.classList.toggle("is-fullscreen", fs);
+          }
+        })
+        .catch(() => {});
+    };
+    syncFullscreen();
+    win
+      .onResized(() => {
+        syncFullscreen();
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   // Poll browser status only while open
   useEffect(() => {
     if (!browserStatus.open) return;

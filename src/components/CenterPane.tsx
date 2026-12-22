@@ -796,7 +796,7 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
                       <div
                         data-tauri-drag-region={sourceEditorMaximized ? true : undefined}
                         className={`h-11 shrink-0 border-b flex items-center justify-between gap-2 select-none ${
-                          sourceEditorMaximized ? "pl-[72px] pr-3" : "px-3.5"
+                          sourceEditorMaximized ? "pl-[var(--rp-tl-inset)] pr-3" : "px-3.5"
                         }`}
                         style={{
                           borderColor: "var(--rp-border)",

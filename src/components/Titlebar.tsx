@@ -68,14 +68,14 @@ export const Titlebar: React.FC<TitlebarProps> = ({
   return (
     <header
       data-tauri-drag-region
-      className="rp-glass-bar relative z-40 h-11 shrink-0 px-3 flex items-center justify-between gap-2 border-b select-none"
+      className="rp-glass-bar relative z-40 h-11 shrink-0 pl-[var(--rp-tl-inset)] pr-3 flex items-center justify-between gap-2 border-b select-none"
       style={{
         background: "var(--rp-chrome)",
         borderColor: "var(--rp-border)",
       }}
     >
       {/* Left: traffic light clearance on macOS overlay + space switcher */}
-      <div className="flex items-center gap-2 min-w-0 pl-[68px]">
+      <div className="flex items-center gap-2 min-w-0">
         <div
           className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0"
           style={{

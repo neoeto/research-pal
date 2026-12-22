@@ -220,7 +220,7 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
         <div
           data-tauri-drag-region={maximizedText ? true : undefined}
           className={`h-11 shrink-0 border-b flex items-center justify-between gap-2 select-none ${
-            maximizedText ? "pl-[72px] pr-3" : "px-4"
+            maximizedText ? "pl-[var(--rp-tl-inset)] pr-3" : "px-4"
           }`}
           style={{
             borderColor: "var(--rp-border)",
