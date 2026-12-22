@@ -92,8 +92,9 @@ export const AddSourceModal: React.FC<AddSourceModalProps> = ({
           onClose();
         } catch (err) {
           const msg = String(err);
-          setError(msg.replace(/^THIN_CONTENT:\s*/, ""));
-          setSuggestBrowserUrl(normalized);
+          const isDup = msg.includes("DUPLICATE:");
+          setError(msg.replace(/^(THIN_CONTENT|DUPLICATE):\s*/, ""));
+          if (!isDup) setSuggestBrowserUrl(normalized);
         }
       } else {
         const added = await api.addTextSource(

@@ -111,11 +111,80 @@ fn bootstrap_default_space() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::TrayIconBuilder;
+    use tauri::{Emitter, Manager};
+    use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
     bootstrap_default_space();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state() == ShortcutState::Pressed
+                        && shortcut.matches(Modifiers::ALT, Code::Space)
+                    {
+                        let _ = commands::toggle_quick_drop(app.clone());
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            // Register global shortcut ⌥Space (ignore gracefully if occupied by another app)
+            let shortcut = Shortcut::new(Some(Modifiers::ALT), Code::Space);
+            if let Err(err) = app.global_shortcut().register(shortcut) {
+                eprintln!("Global shortcut Alt+Space unavailable: {err}");
+            }
+
+            // Build macOS menu bar tray icon
+            let quick_drop_item =
+                MenuItem::with_id(app, "quick-drop", "呼出速丢框 (⌥Space)", true, None::<&str>)?;
+            let main_win_item =
+                MenuItem::with_id(app, "show-main", "打开主窗口", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出 research-pal", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&quick_drop_item, &main_win_item, &sep, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::new()
+                .menu(&menu)
+                .show_menu_on_left_click(true)
+                .tooltip("research-pal · ⌥Space 呼出速丢框")
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "quick-drop" => {
+                        let _ = commands::toggle_quick_drop(app.clone());
+                    }
+                    "show-main" => {
+                        let _ = commands::show_main_window(app.clone());
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _ = tray_builder.build(app)?;
+
+            // Hide quick-drop instead of destroying on close so subsequent summons stay instant
+            if let Some(qd) = app.get_webview_window("quick-drop") {
+                let qd_clone = qd.clone();
+                let app_handle = app.handle().clone();
+                qd.on_window_event(move |ev| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+                        api.prevent_close();
+                        let _ = qd_clone.hide();
+                        let _ = app_handle.emit("quick-drop-hidden", ());
+                    }
+                });
+            }
+
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::save_settings,
@@ -147,6 +216,9 @@ pub fn run() {
             commands::search_space,
             commands::rebuild_space_index,
             commands::reveal_in_finder,
+            commands::toggle_quick_drop,
+            commands::hide_quick_drop,
+            commands::show_main_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running research-pal");

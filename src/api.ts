@@ -126,4 +126,8 @@ export const api = {
   rebuildSpaceIndex: (spaceId: string) =>
     invoke<number>("rebuild_space_index", { spaceId }),
   revealInFinder: (path: string) => invoke<void>("reveal_in_finder", { path }),
+
+  toggleQuickDrop: () => invoke<boolean>("toggle_quick_drop"),
+  hideQuickDrop: () => invoke<void>("hide_quick_drop"),
+  showMainWindow: () => invoke<void>("show_main_window"),
 };

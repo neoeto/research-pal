@@ -1,11 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capabilities strictly scoped to the main research-pal window only. Companion WKWebView browser window receives zero Tauri IPC access.",
-  "windows": ["main"],
+  "description": "Capabilities strictly scoped to main and quick-drop windows only. Companion WKWebView browser window receives zero Tauri IPC access.",
+  "windows": ["main", "quick-drop"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
     "dialog:default",
     "shell:allow-open"
   ]

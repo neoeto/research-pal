@@ -1,6 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "./api";
 import { applyAppearanceClasses, resolveBackgroundStyle } from "./appearance";
+import { extractPdfPagesFromBase64 } from "./lib/pdfExtract";
 import { AddSourceModal } from "./components/AddSourceModal";
 import { CenterPane } from "./components/CenterPane";
 import { ChatPane } from "./components/ChatPane";
@@ -42,7 +45,14 @@ export default function App() {
   const [asking, setAsking] = useState(false);
 
   const [refreshingSynthesis, setRefreshingSynthesis] = useState(false);
+  const [autoSyncLabel, setAutoSyncLabel] = useState<string | null>(
+    "已自动防抖同步"
+  );
   const [generatingConflicts, setGeneratingConflicts] = useState(false);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const syncTimerRef = useRef<number | null>(null);
+  const activeSpaceIdRef = useRef<string | null>(null);
+  activeSpaceIdRef.current = activeSpaceId;
 
   const [browserStatus, setBrowserStatus] = useState<BrowserWindowStatus>({
     open: false,
@@ -133,6 +143,100 @@ export default function App() {
     }, 1500);
     return () => clearInterval(id);
   }, [browserStatus.open]);
+
+  // Debounced background auto-synthesis (protects locked sections!)
+  const scheduleAutoSynthesis = useCallback((spaceId: string) => {
+    if (syncTimerRef.current) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+    setAutoSyncLabel("待自动归纳...");
+    syncTimerRef.current = window.setTimeout(async () => {
+      if (activeSpaceIdRef.current !== spaceId) return;
+      setRefreshingSynthesis(true);
+      setAutoSyncLabel("正在增量整理...");
+      try {
+        const updated = await api.refreshSynthesis(spaceId);
+        if (activeSpaceIdRef.current === spaceId) {
+          setSynthesis(updated);
+          setAutoSyncLabel("已自动防抖同步");
+        }
+      } catch {
+        setAutoSyncLabel("自动同步稍后重试");
+      } finally {
+        setRefreshingSynthesis(false);
+      }
+    }, 2400);
+  }, []);
+
+  // Cross-window live refresh when Quick Drop or Browser adds/removes sources
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    listen<string>("sources-updated", async (ev) => {
+      const targetSpace = ev.payload;
+      setSpaces(await api.listSpaces());
+      if (activeSpaceIdRef.current === targetSpace) {
+        const nextSources = await api.listSources(targetSpace);
+        setSources(nextSources);
+        scheduleAutoSynthesis(targetSpace);
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    };
+  }, [scheduleAutoSynthesis]);
+
+  // Native Finder drag-and-drop directly onto main window
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    getCurrentWindow()
+      .onDragDropEvent(async (event) => {
+        if (event.payload.type === "over" || event.payload.type === "enter") {
+          setIsDraggingFiles(true);
+        } else if (event.payload.type === "leave") {
+          setIsDraggingFiles(false);
+        } else if (event.payload.type === "drop") {
+          setIsDraggingFiles(false);
+          const sid = activeSpaceIdRef.current;
+          const paths = event.payload.paths || [];
+          if (!sid || paths.length === 0) return;
+
+          const supported = paths.filter((p) =>
+            /\.(pdf|docx|md|markdown|txt|csv)$/i.test(p)
+          );
+          if (supported.length === 0) {
+            showToast("暂仅支持拖入 PDF / DOCX / Markdown / TXT / CSV");
+            return;
+          }
+          showToast(`正在收录 ${supported.length} 个文件...`);
+          let added = 0;
+          for (const filePath of supported) {
+            try {
+              let pdfPages: Array<[number, string]> | undefined;
+              if (filePath.toLowerCase().endsWith(".pdf")) {
+                const b64 = await api.readFileBase64(filePath);
+                pdfPages = await extractPdfPagesFromBase64(b64);
+              }
+              await api.importLocalFile(sid, filePath, pdfPages);
+              added++;
+            } catch (e) {
+              showToast(String(e).replace(/^DUPLICATE:\s*/, ""));
+            }
+          }
+          if (added > 0) {
+            showToast(`已拖入并收录 ${added} 个文件，稍后自动增量归纳`);
+          }
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      });
+    return () => {
+      unlisten?.();
+    };
+  }, [showToast]);
 
   const handleAppearanceChange = async (
     nextAppearance: AppSettings["appearance"]
@@ -341,6 +445,7 @@ export default function App() {
             const st = await api.browserNavigateAction(action);
             setBrowserStatus(st);
           }}
+          onToggleQuickDrop={() => api.toggleQuickDrop()}
           onOpenAppearance={() =>
             setSettingsModal({ open: true, tab: "appearance" })
           }
@@ -404,6 +509,7 @@ export default function App() {
             sources={sources}
             synthesis={synthesis}
             refreshingSynthesis={refreshingSynthesis}
+            autoSyncLabel={autoSyncLabel}
             generatingConflicts={generatingConflicts}
             onRefreshSynthesis={handleRefreshSynthesis}
             onSaveSynthesis={async (doc) => {
@@ -512,6 +618,38 @@ export default function App() {
         >
           <span className="w-1.5 h-1.5 rounded-full bg-[#8AD193]" />
           <span>{toast}</span>
+        </div>
+      )}
+
+      {isDraggingFiles && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-8 pointer-events-none"
+          style={{
+            background: "rgba(39, 37, 34, 0.28)",
+            backdropFilter: "blur(6px)",
+          }}
+        >
+          <div
+            className="rounded-2xl border-2 border-dashed px-10 py-8 text-center"
+            style={{
+              background: "var(--rp-surface)",
+              borderColor: "var(--rp-accent)",
+              boxShadow: "var(--rp-popover-shadow)",
+            }}
+          >
+            <div
+              className="text-[16px] font-semibold"
+              style={{ color: "var(--rp-text)" }}
+            >
+              松手即可收录到「{activeSpace?.name || "当前专题"}」
+            </div>
+            <div
+              className="text-[12.5px] mt-1.5"
+              style={{ color: "var(--rp-text-secondary)" }}
+            >
+              支持 PDF / DOCX / Markdown / TXT / CSV，入库后自动增量归纳
+            </div>
+          </div>
         </div>
       )}
     </>

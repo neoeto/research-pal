@@ -275,6 +275,26 @@ pub fn get_source(conn: &Connection, source_id: &str) -> Result<Option<Source>, 
     Ok(all.into_iter().find(|s| s.id == source_id))
 }
 
+pub fn find_duplicate_source(
+    conn: &Connection,
+    content_hash: &str,
+    url: Option<&str>,
+) -> Option<Source> {
+    let all = list_sources(conn).ok()?;
+    let norm_url = url.map(|u| u.trim().trim_end_matches('/').to_ascii_lowercase());
+    all.into_iter().find(|s| {
+        if !content_hash.is_empty() && s.content_hash == content_hash {
+            return true;
+        }
+        if let (Some(target), Some(existing)) = (norm_url.as_ref(), s.url.as_ref()) {
+            if existing.trim().trim_end_matches('/').to_ascii_lowercase() == *target {
+                return true;
+            }
+        }
+        false
+    })
+}
+
 pub fn toggle_source_selected(conn: &Connection, source_id: &str, selected: bool) -> Result<(), String> {
     conn.execute(
         "UPDATE sources SET selected = ?1 WHERE id = ?2",
@@ -641,6 +661,10 @@ mod tests {
         let v_hits = hybrid_search(&conn, "local search", Some(&q_vec), None, 5).unwrap();
         assert_eq!(v_hits.len(), 1);
         assert!(v_hits[0].score > 0.01);
+
+        // Duplicate detection by hash
+        assert!(find_duplicate_source(&conn, "abc", None).is_some());
+        assert!(find_duplicate_source(&conn, "nonexistent", None).is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

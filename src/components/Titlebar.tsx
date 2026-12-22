@@ -15,6 +15,7 @@ interface TitlebarProps {
   onCaptureBrowser: () => void;
   onCloseBrowser: () => void;
   onBrowserNav: (action: "back" | "forward" | "reload") => void;
+  onToggleQuickDrop: () => void;
   onOpenAppearance: () => void;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
@@ -34,6 +35,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
   onCaptureBrowser,
   onCloseBrowser,
   onBrowserNav,
+  onToggleQuickDrop,
   onOpenAppearance,
   onToggleTheme,
   onOpenSettings,
@@ -346,6 +348,28 @@ export const Titlebar: React.FC<TitlebarProps> = ({
             />
           </svg>
           <span className="hidden sm:inline">内置浏览器</span>
+        </button>
+
+        <button
+          onClick={onToggleQuickDrop}
+          className="h-7 px-2.5 rounded-md border flex items-center gap-1.5 text-[12px] transition-transform active:scale-[0.98]"
+          style={{
+            background: "transparent",
+            borderColor: "var(--rp-border)",
+            color: "var(--rp-text-secondary)",
+          }}
+          title="呼出速丢框（全局快捷键 ⌥Space）"
+        >
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+            <path
+              d="M8 2.5v7.5m0 0-2.5-2.5M8 10l2.5-2.5M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span className="hidden xl:inline">速丢框</span>
         </button>
 
         <button

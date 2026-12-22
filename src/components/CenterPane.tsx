@@ -12,6 +12,7 @@ interface CenterPaneProps {
   sources: Source[];
   synthesis: SynthesisDoc | null;
   refreshingSynthesis: boolean;
+  autoSyncLabel: string | null;
   generatingConflicts: boolean;
   onRefreshSynthesis: () => void;
   onSaveSynthesis: (doc: SynthesisDoc) => void;
@@ -31,6 +32,7 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
   sources,
   synthesis,
   refreshingSynthesis,
+  autoSyncLabel,
   generatingConflicts,
   onRefreshSynthesis,
   onSaveSynthesis,
@@ -233,18 +235,31 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
           style={{ color: "var(--rp-text-muted)" }}
         >
           {activeTab === "overview" && (
-            <button
-              disabled={refreshingSynthesis}
-              onClick={onRefreshSynthesis}
-              className="px-2.5 py-1 rounded border text-[11.5px] font-medium disabled:opacity-50"
-              style={{
-                background: "var(--rp-surface)",
-                borderColor: "var(--rp-border)",
-                color: "var(--rp-text-secondary)",
-              }}
-            >
-              {refreshingSynthesis ? "归纳中..." : "刷新总览"}
-            </button>
+            <>
+              {autoSyncLabel && (
+                <span className="flex items-center gap-1.5 text-[11px]">
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{
+                      background: refreshingSynthesis ? "#C48B22" : "#4E8A56",
+                    }}
+                  />
+                  {autoSyncLabel}
+                </span>
+              )}
+              <button
+                disabled={refreshingSynthesis}
+                onClick={onRefreshSynthesis}
+                className="px-2.5 py-1 rounded border text-[11.5px] font-medium disabled:opacity-50"
+                style={{
+                  background: "var(--rp-surface)",
+                  borderColor: "var(--rp-border)",
+                  color: "var(--rp-text-secondary)",
+                }}
+              >
+                {refreshingSynthesis ? "归纳中..." : "刷新总览"}
+              </button>
+            </>
           )}
           {activeTab === "matrix" && (
             <button

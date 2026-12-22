@@ -11,8 +11,48 @@ use base64::Engine;
 use chrono::Utc;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
+
+fn notify_sources_updated(app: &AppHandle, space_id: &str) {
+    let _ = app.emit("sources-updated", space_id.to_string());
+}
+
+#[tauri::command]
+pub fn toggle_quick_drop(app: AppHandle) -> Result<bool, String> {
+    let Some(win) = app.get_webview_window("quick-drop") else {
+        return Err("速丢框窗口未初始化".to_string());
+    };
+    let visible = win.is_visible().unwrap_or(false);
+    if visible {
+        win.hide().map_err(|e| e.to_string())?;
+        Ok(false)
+    } else {
+        let _ = win.center();
+        win.show().map_err(|e| e.to_string())?;
+        let _ = win.set_focus();
+        let _ = app.emit("quick-drop-opened", ());
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+pub fn hide_quick_drop(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("quick-drop") {
+        let _ = win.hide();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn show_main_window(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+    Ok(())
+}
 
 fn read_settings_and_space_dir(space_id: &str) -> Result<(AppSettings, PathBuf), String> {
     let settings = storage::load_settings();
@@ -27,6 +67,7 @@ pub fn get_settings() -> AppSettings {
 
 #[tauri::command]
 pub fn save_settings(
+    app: AppHandle,
     settings: AppSettings,
     chat_api_key: Option<String>,
     embedding_api_key: Option<String>,
@@ -41,6 +82,7 @@ pub fn save_settings(
     updated.llm.has_chat_api_key = storage::get_keychain_secret("chat_api_key").is_some();
     updated.llm.has_embedding_api_key = storage::get_keychain_secret("embedding_api_key").is_some();
     storage::save_settings(&updated)?;
+    let _ = app.emit("settings-updated", &updated);
     Ok(updated)
 }
 
@@ -121,7 +163,7 @@ pub fn set_all_sources_selected(space_id: String, selected: bool) -> Result<(), 
 }
 
 #[tauri::command]
-pub fn delete_source(space_id: String, source_id: String) -> Result<(), String> {
+pub fn delete_source(app: AppHandle, space_id: String, source_id: String) -> Result<(), String> {
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     if let Some(src) = db::get_source(&conn, &source_id)? {
@@ -130,7 +172,9 @@ pub fn delete_source(space_id: String, source_id: String) -> Result<(), String> 
             let _ = fs::remove_file(rp);
         }
     }
-    db::delete_source(&conn, &source_id)
+    db::delete_source(&conn, &source_id)?;
+    notify_sources_updated(&app, &space_id);
+    Ok(())
 }
 
 async fn index_and_summarize_source(
@@ -177,13 +221,18 @@ async fn index_and_summarize_source(
 
 #[tauri::command]
 pub async fn add_text_source(
+    app: AppHandle,
     space_id: String,
     title: String,
     content: String,
     source_type: Option<String>,
 ) -> Result<Source, String> {
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
+    let hash = ingest::sha256_hex(content.as_bytes());
     let conn = db::open_space_db(&dir)?;
+    if let Some(dup) = db::find_duplicate_source(&conn, &hash, None) {
+        return Err(format!("DUPLICATE: 资料已存在于当前专题：[{}] {}", dup.seq_num, dup.title));
+    }
     let seq_num = db::next_seq_num(&conn);
     drop(conn);
 
@@ -201,7 +250,7 @@ pub async fn add_text_source(
 
     let source = Source {
         id: id.clone(),
-        space_id,
+        space_id: space_id.clone(),
         seq_num,
         source_type: stype,
         title: final_title,
@@ -216,20 +265,29 @@ pub async fn add_text_source(
         page_count: None,
         selected: true,
         status: "indexing".to_string(),
-        content_hash: ingest::sha256_hex(content.as_bytes()),
+        content_hash: hash,
         created_at: Utc::now().to_rfc3339(),
     };
     let chunks = ingest::chunk_text(&id, &content, "§");
-    index_and_summarize_source(&settings, &dir, source, chunks, &content).await
+    let saved = index_and_summarize_source(&settings, &dir, source, chunks, &content).await?;
+    notify_sources_updated(&app, &space_id);
+    Ok(saved)
 }
 
 #[tauri::command]
 pub async fn add_url_source(
+    app: AppHandle,
     space_id: String,
     url: String,
     custom_title: Option<String>,
 ) -> Result<Source, String> {
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
+    let conn = db::open_space_db(&dir)?;
+    if let Some(dup) = db::find_duplicate_source(&conn, "", Some(&url)) {
+        return Err(format!("DUPLICATE: 该链接已收录于当前专题：[{}] {}", dup.seq_num, dup.title));
+    }
+    drop(conn);
+
     let (fetched_title, html, text) = ingest::fetch_static_url(&url).await?;
     if text.trim().chars().count() < 120 {
         return Err("THIN_CONTENT: 该网页正文过少，可能需要登录或 JS 渲染，请在内置浏览器中打开并点「收录此页」。".to_string());
@@ -238,7 +296,9 @@ pub async fn add_url_source(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(fetched_title);
 
-    save_web_snapshot(&settings, &dir, &space_id, &url, &title, &html, &text).await
+    let saved = save_web_snapshot(&settings, &dir, &space_id, &url, &title, &html, &text).await?;
+    notify_sources_updated(&app, &space_id);
+    Ok(saved)
 }
 
 async fn save_web_snapshot(
@@ -290,6 +350,7 @@ async fn save_web_snapshot(
 
 #[tauri::command]
 pub async fn import_local_file(
+    app: AppHandle,
     space_id: String,
     file_path: String,
     pdf_pages: Option<Vec<(u32, String)>>,
@@ -315,6 +376,12 @@ pub async fn import_local_file(
     let id = Uuid::new_v4().to_string();
     let bytes = fs::read(src_path).map_err(|e| format!("读取文件失败: {e}"))?;
     let hash = ingest::sha256_hex(&bytes);
+    {
+        let conn = db::open_space_db(&dir)?;
+        if let Some(dup) = db::find_duplicate_source(&conn, &hash, None) {
+            return Err(format!("DUPLICATE: 文件已收录于当前专题：[{}] {}", dup.seq_num, dup.title));
+        }
+    }
     let raw_dest = dir
         .join("raw")
         .join(format!("{id}.{}", if ext.is_empty() { "bin" } else { &ext }));
@@ -360,7 +427,7 @@ pub async fn import_local_file(
 
     let source = Source {
         id,
-        space_id,
+        space_id: space_id.clone(),
         seq_num,
         source_type: source_type.to_string(),
         title,
@@ -382,7 +449,9 @@ pub async fn import_local_file(
         content_hash: hash,
         created_at: Utc::now().to_rfc3339(),
     };
-    index_and_summarize_source(&settings, &dir, source, chunks, &full_text).await
+    let saved = index_and_summarize_source(&settings, &dir, source, chunks, &full_text).await?;
+    notify_sources_updated(&app, &space_id);
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -428,7 +497,7 @@ pub async fn capture_browser_page(app: AppHandle, space_id: String) -> Result<So
     } else {
         captured.text
     };
-    save_web_snapshot(
+    let saved = save_web_snapshot(
         &settings,
         &dir,
         &space_id,
@@ -437,7 +506,9 @@ pub async fn capture_browser_page(app: AppHandle, space_id: String) -> Result<So
         &captured.html,
         &final_text,
     )
-    .await
+    .await?;
+    notify_sources_updated(&app, &space_id);
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -616,12 +687,13 @@ pub async fn ask_question(
 
 #[tauri::command]
 pub async fn save_message_as_note(
+    app: AppHandle,
     space_id: String,
     message_id: String,
     title: String,
     content: String,
 ) -> Result<Source, String> {
-    let source = add_text_source(space_id.clone(), title, content, Some("note".to_string())).await?;
+    let source = add_text_source(app, space_id.clone(), title, content, Some("note".to_string())).await?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     db::mark_message_saved_note(&conn, &message_id, &source.id)?;
