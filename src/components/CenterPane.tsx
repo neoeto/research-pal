@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { JumpTarget, Source, SourceDetail, SynthesisDoc } from "../types";
+import { MarkdownEditor, type MarkdownViewMode } from "./MarkdownEditor";
 import { PdfViewer } from "./PdfViewer";
 
 interface CenterPaneProps {
@@ -22,6 +23,8 @@ interface CenterPaneProps {
   onJumpToSourceSeq: (seqNum: number) => void;
   onOpenUrlInBrowser: (url: string) => void;
   onRevealFile: (path: string) => void;
+  onUpdateSource: (sourceId: string, title: string, content: string) => Promise<void>;
+  onToast: (msg: string) => void;
 }
 
 export const CenterPane: React.FC<CenterPaneProps> = ({
@@ -42,10 +45,134 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
   onJumpToSourceSeq,
   onOpenUrlInBrowser,
   onRevealFile,
+  onUpdateSource,
+  onToast,
 }) => {
   const [editingSecId, setEditingSecId] = useState<string | null>(null);
   const [draftBody, setDraftBody] = useState<string>("");
   const highlightRef = useRef<HTMLDivElement>(null);
+
+  // Source reader editing state (md / note / txt)
+  const [editingSource, setEditingSource] = useState(false);
+  const [sourceDraftTitle, setSourceDraftTitle] = useState("");
+  const [sourceDraftBody, setSourceDraftBody] = useState("");
+  const [sourceEditorView, setSourceEditorView] = useState<MarkdownViewMode>("write");
+  const [sourceEditorMaximized, setSourceEditorMaximized] = useState(false);
+  const [savingSource, setSavingSource] = useState(false);
+  const [sourceEditError, setSourceEditError] = useState<string | null>(null);
+  const [confirmDiscardSource, setConfirmDiscardSource] = useState(false);
+  const sourceEditorRef = useRef<HTMLDivElement>(null);
+
+  const canEditSource = Boolean(
+    sourceDetail && ["md", "note", "txt"].includes(sourceDetail.source.sourceType)
+  );
+
+  const isSourceDirty = Boolean(
+    editingSource &&
+      sourceDetail &&
+      (sourceDraftTitle !== sourceDetail.source.title ||
+        sourceDraftBody !== sourceDetail.contentMd)
+  );
+
+  // Exit source edit mode if switching away to another source
+  useEffect(() => {
+    setEditingSource(false);
+    setSourceEditorMaximized(false);
+    setSourceEditError(null);
+    setConfirmDiscardSource(false);
+  }, [sourceDetail?.source.id]);
+
+  const startEditSource = () => {
+    if (!sourceDetail) return;
+    setSourceDraftTitle(sourceDetail.source.title);
+    setSourceDraftBody(sourceDetail.contentMd);
+    setSourceEditError(null);
+    setConfirmDiscardSource(false);
+    setSourceEditorView("write");
+    setSourceEditorMaximized(false);
+    setEditingSource(true);
+  };
+
+  const toggleSourceMaximize = useCallback(() => {
+    setSourceEditorMaximized((prev) => {
+      const next = !prev;
+      if (next && window.innerWidth >= 960) {
+        setSourceEditorView((vm) => (vm === "write" ? "split" : vm));
+      } else if (!next && window.innerWidth < 1080) {
+        setSourceEditorView((vm) => (vm === "split" ? "write" : vm));
+      }
+      return next;
+    });
+  }, []);
+
+  const requestCloseSourceEdit = useCallback(() => {
+    if (savingSource) return;
+    if (isSourceDirty) {
+      setConfirmDiscardSource(true);
+      return;
+    }
+    setEditingSource(false);
+    setSourceEditorMaximized(false);
+    setSourceEditError(null);
+  }, [isSourceDirty, savingSource]);
+
+  const handleSaveSourceEdit = useCallback(async () => {
+    if (!sourceDetail || savingSource) return;
+    const body = sourceDraftBody.trim();
+    if (!body) {
+      setSourceEditError("正文内容不能为空");
+      return;
+    }
+    setSavingSource(true);
+    setSourceEditError(null);
+    setConfirmDiscardSource(false);
+    try {
+      await onUpdateSource(sourceDetail.source.id, sourceDraftTitle.trim(), sourceDraftBody);
+      setEditingSource(false);
+      setSourceEditorMaximized(false);
+    } catch (e) {
+      setSourceEditError(String(e).replace(/^DUPLICATE:\s*/, ""));
+    } finally {
+      setSavingSource(false);
+    }
+  }, [onUpdateSource, savingSource, sourceDetail, sourceDraftBody, sourceDraftTitle]);
+
+  useEffect(() => {
+    if (!editingSource) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        toggleSourceMaximize();
+        return;
+      }
+      if (e.key === "Escape") {
+        if (
+          e.defaultPrevented ||
+          sourceEditorRef.current?.querySelector(".cm-panel.cm-search")
+        ) {
+          return;
+        }
+        e.preventDefault();
+        if (confirmDiscardSource) {
+          setConfirmDiscardSource(false);
+          return;
+        }
+        if (sourceEditorMaximized) {
+          toggleSourceMaximize();
+          return;
+        }
+        requestCloseSourceEdit();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [
+    confirmDiscardSource,
+    editingSource,
+    requestCloseSourceEdit,
+    sourceEditorMaximized,
+    toggleSourceMaximize,
+  ]);
 
   useEffect(() => {
     if (activeTab === "reader" && jumpTarget?.quote) {
@@ -135,7 +262,18 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
     if (!quote) {
       return (
         <div className="rp-prose text-[14.5px]" style={{ color: "var(--rp-text)" }}>
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{md}</ReactMarkdown>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              table: ({ children }) => (
+                <div className="rp-table-wrap">
+                  <table>{children}</table>
+                </div>
+              ),
+            }}
+          >
+            {md}
+          </ReactMarkdown>
         </div>
       );
     }
@@ -547,6 +685,19 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
+                    {canEditSource && !editingSource && (
+                      <button
+                        onClick={startEditSource}
+                        className="px-2.5 py-1 rounded border text-[11.5px] font-medium cursor-pointer"
+                        style={{
+                          background: "var(--rp-surface)",
+                          borderColor: "var(--rp-border-strong)",
+                          color: "var(--rp-text)",
+                        }}
+                      >
+                        编辑
+                      </button>
+                    )}
                     {sourceDetail.source.url && (
                       <button
                         onClick={() => onOpenUrlInBrowser(sourceDetail.source.url!)}
@@ -623,8 +774,225 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
                     </div>
                   </details>
 
-                  {/* PDF.js viewer OR Markdown/Web Snapshot reader */}
-                  {sourceDetail.source.sourceType === "pdf" &&
+                  {/* PDF.js viewer OR Markdown/Web Snapshot reader / Editor */}
+                  {editingSource && canEditSource ? (
+                    <div
+                      ref={sourceEditorRef}
+                      className={
+                        sourceEditorMaximized
+                          ? "fixed inset-0 z-[70] flex flex-col"
+                          : "rounded-xl border overflow-hidden flex flex-col h-[68vh] min-h-[460px]"
+                      }
+                      style={{
+                        background: sourceEditorMaximized
+                          ? "var(--rp-canvas)"
+                          : "var(--rp-surface)",
+                        borderColor: "var(--rp-border-strong)",
+                        boxShadow: sourceEditorMaximized
+                          ? "none"
+                          : "var(--rp-paper-shadow)",
+                      }}
+                    >
+                      <div
+                        data-tauri-drag-region={sourceEditorMaximized ? true : undefined}
+                        className={`h-11 shrink-0 border-b flex items-center justify-between gap-2 select-none ${
+                          sourceEditorMaximized ? "pl-[72px] pr-3" : "px-3.5"
+                        }`}
+                        style={{
+                          borderColor: "var(--rp-border)",
+                          background: sourceEditorMaximized
+                            ? "var(--rp-chrome)"
+                            : "var(--rp-surface-subtle)",
+                        }}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="font-mono-ed px-1.5 py-0.5 rounded text-[11px] shrink-0"
+                            style={{
+                              background: "var(--rp-cite-bg)",
+                              color: "var(--rp-cite-fg)",
+                            }}
+                          >
+                            [{sourceDetail.source.seqNum}]
+                          </span>
+                          <span
+                            className="text-[12.5px] font-semibold truncate"
+                            style={{ color: "var(--rp-text)" }}
+                          >
+                            编辑资料
+                          </span>
+                          {isSourceDirty && (
+                            <span
+                              className="text-[10.5px] px-1.5 py-0.5 rounded shrink-0"
+                              style={{
+                                background: "var(--rp-warn-bg)",
+                                color: "var(--rp-warn-fg)",
+                              }}
+                            >
+                              未保存
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={toggleSourceMaximize}
+                            title={
+                              sourceEditorMaximized
+                                ? "还原窗口 (⌘⇧M)"
+                                : "最大化编辑 (⌘⇧M)"
+                            }
+                            className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[var(--rp-hover)] transition-colors cursor-pointer"
+                            style={{ color: "var(--rp-text-secondary)" }}
+                          >
+                            {sourceEditorMaximized ? (
+                              <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none">
+                                <path
+                                  d="M6 2.5V6H2.5M10 13.5V10h3.5M13.5 6H10V2.5M2.5 10H6v3.5"
+                                  stroke="currentColor"
+                                  strokeWidth="1.4"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            ) : (
+                              <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none">
+                                <path
+                                  d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"
+                                  stroke="currentColor"
+                                  strokeWidth="1.4"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSource}
+                            onClick={requestCloseSourceEdit}
+                            className="h-7 px-2.5 rounded border text-[11.5px] disabled:opacity-50 cursor-pointer"
+                            style={{
+                              background: "var(--rp-surface)",
+                              borderColor: "var(--rp-border)",
+                              color: "var(--rp-text-secondary)",
+                            }}
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSource}
+                            onClick={handleSaveSourceEdit}
+                            className="h-7 px-3 rounded text-[11.5px] font-medium disabled:opacity-50 cursor-pointer"
+                            style={{
+                              background: "var(--rp-accent)",
+                              color: "var(--rp-accent-fg)",
+                            }}
+                          >
+                            {savingSource ? "保存中..." : "保存并重建索引"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 min-h-0 flex flex-col gap-2.5 p-3">
+                        <input
+                          spellCheck={false}
+                          autoCorrect="off"
+                          autoCapitalize="off"
+                          autoComplete="off"
+                          value={sourceDraftTitle}
+                          onChange={(e) => {
+                            setSourceDraftTitle(e.target.value);
+                            if (confirmDiscardSource) setConfirmDiscardSource(false);
+                          }}
+                          placeholder="资料标题"
+                          className={`w-full shrink-0 px-3 rounded-md border outline-none ${
+                            sourceEditorMaximized
+                              ? "h-10 text-[14px] font-medium"
+                              : "h-9 text-[13px] font-medium"
+                          }`}
+                          style={{
+                            background: sourceEditorMaximized
+                              ? "var(--rp-surface)"
+                              : "var(--rp-canvas)",
+                            borderColor: "var(--rp-border)",
+                            color: "var(--rp-text)",
+                          }}
+                        />
+
+                        <MarkdownEditor
+                          value={sourceDraftBody}
+                          onChange={(v) => {
+                            setSourceDraftBody(v);
+                            if (confirmDiscardSource) setConfirmDiscardSource(false);
+                          }}
+                          viewMode={sourceEditorView}
+                          onChangeViewMode={setSourceEditorView}
+                          autoFocus
+                          submitLabel="保存"
+                          onSubmitShortcut={handleSaveSourceEdit}
+                          onToast={onToast}
+                        />
+
+                        {confirmDiscardSource && (
+                          <div
+                            className="shrink-0 rounded-lg border px-3 py-2 text-[12px] flex items-center justify-between gap-3 animate-in"
+                            style={{
+                              background: "var(--rp-warn-bg)",
+                              borderColor: "var(--rp-warn-border)",
+                              color: "var(--rp-warn-fg)",
+                            }}
+                          >
+                            <span>有未保存的修改，确定放弃并退出编辑吗？</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDiscardSource(false)}
+                                className="px-2.5 py-1 rounded text-[11.5px] font-medium border cursor-pointer"
+                                style={{
+                                  background: "var(--rp-surface)",
+                                  borderColor: "var(--rp-warn-border)",
+                                  color: "var(--rp-text)",
+                                }}
+                              >
+                                继续编辑
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDiscardSource(false);
+                                  setEditingSource(false);
+                                  setSourceEditorMaximized(false);
+                                }}
+                                className="px-2.5 py-1 rounded text-[11.5px] font-medium cursor-pointer"
+                                style={{
+                                  background: "var(--rp-danger-fg)",
+                                  color: "#FFFFFF",
+                                }}
+                              >
+                                放弃修改
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {sourceEditError && (
+                          <div
+                            className="shrink-0 rounded-lg border px-3 py-2 text-[12px]"
+                            style={{
+                              background: "var(--rp-danger-bg)",
+                              borderColor: "var(--rp-danger-border)",
+                              color: "var(--rp-danger-fg)",
+                            }}
+                          >
+                            {sourceEditError}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : sourceDetail.source.sourceType === "pdf" &&
                   sourceDetail.rawPdfBase64 ? (
                     <PdfViewer
                       base64={sourceDetail.rawPdfBase64}

@@ -51,6 +51,19 @@ export const api = {
       sourceType: sourceType ?? "md",
     }),
 
+  updateTextSource: (
+    spaceId: string,
+    sourceId: string,
+    title: string,
+    content: string
+  ) =>
+    invoke<Source>("update_text_source", {
+      spaceId,
+      sourceId,
+      title,
+      content,
+    }),
+
   addUrlSource: (spaceId: string, url: string, customTitle?: string) =>
     invoke<Source>("add_url_source", {
       spaceId,

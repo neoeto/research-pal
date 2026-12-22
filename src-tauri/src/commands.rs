@@ -275,6 +275,69 @@ pub async fn add_text_source(
 }
 
 #[tauri::command]
+pub async fn update_text_source(
+    app: AppHandle,
+    space_id: String,
+    source_id: String,
+    title: String,
+    content: String,
+) -> Result<Source, String> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Err("内容不能为空".to_string());
+    }
+
+    let (settings, dir) = read_settings_and_space_dir(&space_id)?;
+    let conn = db::open_space_db(&dir)?;
+    let mut source = db::get_source(&conn, &source_id)?
+        .ok_or_else(|| format!("Source not found: {source_id}"))?;
+
+    if !matches!(source.source_type.as_str(), "md" | "note" | "txt") {
+        return Err("仅支持在线编辑 Markdown / 笔记 / TXT 类型的文本资料".to_string());
+    }
+
+    let hash = ingest::sha256_hex(content.as_bytes());
+    if let Some(dup) = db::find_duplicate_source_excluding(&conn, &hash, None, Some(&source_id)) {
+        return Err(format!(
+            "DUPLICATE: 内容与已有资料重复：[{}] {}",
+            dup.seq_num, dup.title
+        ));
+    }
+    drop(conn);
+
+    let final_title = if title.trim().is_empty() {
+        if !source.title.trim().is_empty() {
+            source.title.clone()
+        } else {
+            content
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .map(|l| {
+                    l.trim()
+                        .trim_start_matches('#')
+                        .trim()
+                        .chars()
+                        .take(48)
+                        .collect::<String>()
+                })
+                .unwrap_or_else(|| "未命名笔记".to_string())
+        }
+    } else {
+        title.trim().to_string()
+    };
+
+    source.title = final_title;
+    source.lang = ingest::detect_lang(&content);
+    source.content_hash = hash;
+    source.status = "indexing".to_string();
+
+    let chunks = ingest::chunk_text(&source_id, &content, "§");
+    let saved = index_and_summarize_source(&settings, &dir, source, chunks, &content).await?;
+    notify_sources_updated(&app, &space_id);
+    Ok(saved)
+}
+
+#[tauri::command]
 pub async fn add_url_source(
     app: AppHandle,
     space_id: String,

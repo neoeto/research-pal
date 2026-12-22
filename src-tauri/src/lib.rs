@@ -196,6 +196,7 @@ pub fn run() {
             commands::set_all_sources_selected,
             commands::delete_source,
             commands::add_text_source,
+            commands::update_text_source,
             commands::add_url_source,
             commands::import_local_file,
             commands::read_file_base64,

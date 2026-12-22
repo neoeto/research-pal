@@ -280,9 +280,23 @@ pub fn find_duplicate_source(
     content_hash: &str,
     url: Option<&str>,
 ) -> Option<Source> {
+    find_duplicate_source_excluding(conn, content_hash, url, None)
+}
+
+pub fn find_duplicate_source_excluding(
+    conn: &Connection,
+    content_hash: &str,
+    url: Option<&str>,
+    exclude_source_id: Option<&str>,
+) -> Option<Source> {
     let all = list_sources(conn).ok()?;
     let norm_url = url.map(|u| u.trim().trim_end_matches('/').to_ascii_lowercase());
     all.into_iter().find(|s| {
+        if let Some(ex) = exclude_source_id {
+            if s.id == ex {
+                return false;
+            }
+        }
         if !content_hash.is_empty() && s.content_hash == content_hash {
             return true;
         }
@@ -662,8 +676,10 @@ mod tests {
         assert_eq!(v_hits.len(), 1);
         assert!(v_hits[0].score > 0.01);
 
-        // Duplicate detection by hash
+        // Duplicate detection by hash (and excluding self when editing)
         assert!(find_duplicate_source(&conn, "abc", None).is_some());
+        assert!(find_duplicate_source_excluding(&conn, "abc", None, Some("s1")).is_none());
+        assert!(find_duplicate_source_excluding(&conn, "abc", None, Some("other")).is_some());
         assert!(find_duplicate_source(&conn, "nonexistent", None).is_none());
 
         let _ = std::fs::remove_dir_all(&dir);

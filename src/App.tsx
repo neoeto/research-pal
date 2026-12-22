@@ -120,19 +120,25 @@ export default function App() {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setShowSearch((v) => !v);
       }
-      if (e.key === "Escape") {
-        setShowSearch(false);
-        setShowAddSource(false);
-        setSettingsModal((s) => ({ ...s, open: false }));
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        if (showSearch) {
+          setShowSearch(false);
+          return;
+        }
+        if (settingsModal.open) {
+          setSettingsModal((s) => ({ ...s, open: false }));
+          return;
+        }
+        // AddSourceModal handles its own Escape hierarchy (search -> unmaximize -> discard guard -> close)
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [settingsModal.open, showSearch]);
 
   // Poll browser status only while open
   useEffect(() => {
@@ -527,6 +533,21 @@ export default function App() {
             }}
             onOpenUrlInBrowser={handleOpenBrowser}
             onRevealFile={(p) => api.revealInFinder(p)}
+            onUpdateSource={async (sourceId, title, content) => {
+              if (!activeSpaceId) return;
+              const updated = await api.updateTextSource(
+                activeSpaceId,
+                sourceId,
+                title,
+                content
+              );
+              setSources(await api.listSources(activeSpaceId));
+              setSpaces(await api.listSpaces());
+              const detail = await api.getSourceDetail(activeSpaceId, updated.id);
+              setActiveSourceDetail(detail);
+              showToast(`已更新「${updated.title}」并重建索引`);
+            }}
+            onToast={showToast}
           />
 
           <ChatPane
