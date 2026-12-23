@@ -35,6 +35,8 @@
   --rp-info-border: #CDD9E5;
   --rp-hover: rgba(39, 37, 34, 0.045);
   --rp-active: rgba(39, 37, 34, 0.075);
+  --rp-scrollbar-thumb: rgba(39, 37, 34, 0.16);
+  --rp-scrollbar-thumb-hover: rgba(39, 37, 34, 0.30);
   --rp-paper-shadow: 0 1px 3px rgba(39, 37, 34, 0.04), 0 8px 24px rgba(39, 37, 34, 0.035);
   --rp-popover-shadow: 0 10px 30px rgba(39, 37, 34, 0.12), 0 2px 6px rgba(39, 37, 34, 0.06);
 
@@ -90,6 +92,8 @@ html.dark {
   --rp-info-border: rgba(98, 141, 184, 0.32);
   --rp-hover: rgba(235, 231, 224, 0.055);
   --rp-active: rgba(235, 231, 224, 0.095);
+  --rp-scrollbar-thumb: rgba(235, 231, 224, 0.18);
+  --rp-scrollbar-thumb-hover: rgba(235, 231, 224, 0.34);
   --rp-paper-shadow: 0 2px 6px rgba(0, 0, 0, 0.26), 0 12px 30px rgba(0, 0, 0, 0.20);
   --rp-popover-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.30);
 
@@ -119,14 +123,45 @@ html, body, #root {
 .font-serif-ed { font-family: var(--font-serif); letter-spacing: -0.015em; }
 .font-mono-ed { font-family: var(--font-mono); }
 
+/* Global slim translucent scrollbars without default track box */
+*::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+  background: transparent;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-track-piece {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: var(--rp-scrollbar-thumb);
+  border-radius: 999px;
+  border: none;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--rp-scrollbar-thumb-hover);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--rp-scrollbar-thumb) transparent;
+  }
+}
+
 .rp-scroll {
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--rp-border-strong) transparent;
 }
-.rp-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-.rp-scroll::-webkit-scrollbar-thumb { background: var(--rp-border-strong); border-radius: 999px; }
-.rp-scroll::-webkit-scrollbar-track { background: transparent; }
 
 /* Background Layer */
 .rp-bg-layer {
@@ -412,9 +447,7 @@ kbd {
 /* CodeMirror 6 Markdown Editor host */
 .rp-cm-host { height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .rp-cm-host .cm-editor { height: 100%; background: transparent; color: var(--rp-text); outline: none; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.7; }
-.rp-cm-host .cm-scroller { font-family: inherit; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rp-border-strong) transparent; }
-.rp-cm-host .cm-scroller::-webkit-scrollbar { width: 6px; height: 6px; }
-.rp-cm-host .cm-scroller::-webkit-scrollbar-thumb { background: var(--rp-border-strong); border-radius: 999px; }
+.rp-cm-host .cm-scroller { font-family: inherit; overflow: auto; }
 .rp-cm-host .cm-content { padding: 16px 20px 48px; caret-color: var(--rp-text); }
 .rp-cm-host .cm-line { padding: 0 2px; }
 .rp-cm-host .cm-gutters { background: var(--rp-surface-subtle); border-right: 1px solid var(--rp-border); color: var(--rp-text-muted); font-size: 11.5px; }
