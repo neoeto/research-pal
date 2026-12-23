@@ -26,6 +26,34 @@ import type {
   SynthesisDoc,
 } from "./types";
 
+const DEFAULT_LEFT_PANE_WIDTH = 272;
+const DEFAULT_RIGHT_PANE_WIDTH = 368;
+const MIN_LEFT_PANE_WIDTH = 200;
+const MIN_RIGHT_PANE_WIDTH = 260;
+const MIN_CENTER_PANE_WIDTH = 320;
+const PANE_WIDTHS_STORAGE_KEY = "rp.paneWidths";
+
+function loadSavedPaneWidths(): { left: number; right: number } {
+  try {
+    const raw = window.localStorage.getItem(PANE_WIDTHS_STORAGE_KEY);
+    if (!raw) {
+      return { left: DEFAULT_LEFT_PANE_WIDTH, right: DEFAULT_RIGHT_PANE_WIDTH };
+    }
+    const parsed = JSON.parse(raw) as { left?: unknown; right?: unknown };
+    const left =
+      typeof parsed.left === "number" && Number.isFinite(parsed.left)
+        ? Math.max(MIN_LEFT_PANE_WIDTH, Math.round(parsed.left))
+        : DEFAULT_LEFT_PANE_WIDTH;
+    const right =
+      typeof parsed.right === "number" && Number.isFinite(parsed.right)
+        ? Math.max(MIN_RIGHT_PANE_WIDTH, Math.round(parsed.right))
+        : DEFAULT_RIGHT_PANE_WIDTH;
+    return { left, right };
+  } catch {
+    return { left: DEFAULT_LEFT_PANE_WIDTH, right: DEFAULT_RIGHT_PANE_WIDTH };
+  }
+}
+
 export default function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [spaces, setSpaces] = useState<Space[]>([]);
@@ -67,6 +95,13 @@ export default function App() {
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
   const [rightSidebarMaximized, setRightSidebarMaximized] = useState(false);
+  const [paneWidths, setPaneWidths] = useState(loadSavedPaneWidths);
+  const [draggingPane, setDraggingPane] = useState<"left" | "right" | null>(
+    null
+  );
+  const workbenchRef = useRef<HTMLElement>(null);
+  const paneWidthsRef = useRef(paneWidths);
+  paneWidthsRef.current = paneWidths;
   const [settingsModal, setSettingsModal] = useState<{
     open: boolean;
     tab: "appearance" | "models" | "extension";
@@ -503,6 +538,157 @@ export default function App() {
       : "离线检索模式 · 未配置 Key"
     : "";
 
+  // Clamp pane widths gracefully when window shrinks below combined pane widths
+  useEffect(() => {
+    const clampToViewport = () => {
+      if (rightSidebarMaximized) return;
+      const el = workbenchRef.current;
+      if (!el) return;
+      const total = el.clientWidth;
+      if (total <= 0) return;
+      const liquid = settings?.appearance.liquidGlass ?? true;
+      const reserved =
+        (liquid ? 12 : 0) +
+        (leftSidebarOpen && rightSidebarOpen
+          ? liquid
+            ? 12
+            : 0
+          : leftSidebarOpen || rightSidebarOpen
+          ? liquid
+            ? 6
+            : 0
+          : 0);
+      setPaneWidths((prev) => {
+        let left = prev.left;
+        let right = prev.right;
+        const activeSideTotal =
+          (leftSidebarOpen ? left : 0) + (rightSidebarOpen ? right : 0);
+        const available = Math.max(0, total - reserved - MIN_CENTER_PANE_WIDTH);
+        if (activeSideTotal <= available) return prev;
+        if (leftSidebarOpen && rightSidebarOpen) {
+          const overflow = activeSideTotal - available;
+          const rightShrink = Math.min(overflow, Math.max(0, right - MIN_RIGHT_PANE_WIDTH));
+          right -= rightShrink;
+          const leftShrink = Math.min(
+            overflow - rightShrink,
+            Math.max(0, left - MIN_LEFT_PANE_WIDTH)
+          );
+          left -= leftShrink;
+        } else if (leftSidebarOpen) {
+          left = Math.max(MIN_LEFT_PANE_WIDTH, available);
+        } else if (rightSidebarOpen) {
+          right = Math.max(MIN_RIGHT_PANE_WIDTH, available);
+        }
+        if (left === prev.left && right === prev.right) return prev;
+        return { left, right };
+      });
+    };
+    window.addEventListener("resize", clampToViewport);
+    return () => window.removeEventListener("resize", clampToViewport);
+  }, [leftSidebarOpen, rightSidebarMaximized, rightSidebarOpen, settings?.appearance.liquidGlass]);
+
+  const startPaneResize = useCallback(
+    (side: "left" | "right", e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      const el = workbenchRef.current;
+      if (!el) return;
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidths = paneWidthsRef.current;
+      const totalWidth = el.clientWidth;
+      const liquid = settings?.appearance.liquidGlass ?? true;
+      const paddingW = liquid ? 12 : 0;
+      const resizerCount =
+        (leftSidebarOpen && !rightSidebarMaximized ? 1 : 0) +
+        (rightSidebarOpen && !rightSidebarMaximized ? 1 : 0);
+      const resizersW = liquid ? resizerCount * 6 : 0;
+      const otherWidth =
+        side === "left"
+          ? rightSidebarOpen
+            ? startWidths.right
+            : 0
+          : leftSidebarOpen
+          ? startWidths.left
+          : 0;
+
+      setDraggingPane(side);
+      document.body.classList.add("rp-resizing");
+
+      const onMove = (ev: PointerEvent) => {
+        if (side === "left") {
+          const maxLeft = Math.max(
+            MIN_LEFT_PANE_WIDTH,
+            totalWidth - paddingW - resizersW - otherWidth - MIN_CENTER_PANE_WIDTH
+          );
+          const nextLeft = Math.min(
+            maxLeft,
+            Math.max(
+              MIN_LEFT_PANE_WIDTH,
+              Math.round(startWidths.left + (ev.clientX - startX))
+            )
+          );
+          setPaneWidths((prev) =>
+            prev.left === nextLeft ? prev : { ...prev, left: nextLeft }
+          );
+        } else {
+          const maxRight = Math.max(
+            MIN_RIGHT_PANE_WIDTH,
+            totalWidth - paddingW - resizersW - otherWidth - MIN_CENTER_PANE_WIDTH
+          );
+          const nextRight = Math.min(
+            maxRight,
+            Math.max(
+              MIN_RIGHT_PANE_WIDTH,
+              Math.round(startWidths.right + (startX - ev.clientX))
+            )
+          );
+          setPaneWidths((prev) =>
+            prev.right === nextRight ? prev : { ...prev, right: nextRight }
+          );
+        }
+      };
+
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        document.body.classList.remove("rp-resizing");
+        setDraggingPane(null);
+        try {
+          window.localStorage.setItem(
+            PANE_WIDTHS_STORAGE_KEY,
+            JSON.stringify(paneWidthsRef.current)
+          );
+        } catch {
+          // ignore storage write errors
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    },
+    [leftSidebarOpen, rightSidebarMaximized, rightSidebarOpen, settings?.appearance.liquidGlass]
+  );
+
+  const resetPaneWidth = useCallback((side: "left" | "right") => {
+    setPaneWidths((prev) => {
+      const next =
+        side === "left"
+          ? { ...prev, left: DEFAULT_LEFT_PANE_WIDTH }
+          : { ...prev, right: DEFAULT_RIGHT_PANE_WIDTH };
+      try {
+        window.localStorage.setItem(
+          PANE_WIDTHS_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // ignore storage write errors
+      }
+      return next;
+    });
+  }, []);
+
   const showLeftPane = leftSidebarOpen && !rightSidebarMaximized;
   const showCenterPane = !rightSidebarMaximized;
   const showRightPane = rightSidebarOpen || rightSidebarMaximized;
@@ -510,9 +696,11 @@ export default function App() {
   const gridTemplateColumns = rightSidebarMaximized
     ? "minmax(0, 1fr)"
     : [
-        showLeftPane ? "272px" : null,
+        showLeftPane ? `${paneWidths.left}px` : null,
+        showLeftPane ? "var(--rp-resizer-w)" : null,
         "minmax(0, 1fr)",
-        showRightPane ? "368px" : null,
+        showRightPane ? "var(--rp-resizer-w)" : null,
+        showRightPane ? `${paneWidths.right}px` : null,
       ]
         .filter(Boolean)
         .join(" ");
@@ -586,6 +774,7 @@ export default function App() {
         />
 
         <main
+          ref={workbenchRef}
           className="rp-workbench flex-1 min-h-0 grid"
           style={{ gridTemplateColumns }}
         >
@@ -625,6 +814,19 @@ export default function App() {
               if (activeSpace) api.revealInFinder(activeSpace.path);
             }}
           />
+
+          {showLeftPane && showCenterPane && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整左侧资料栏宽度"
+              title="拖动调整宽度（双击恢复默认）"
+              data-dragging={draggingPane === "left" ? "true" : undefined}
+              onPointerDown={(e) => startPaneResize("left", e)}
+              onDoubleClick={() => resetPaneWidth("left")}
+              className="rp-resizer"
+            />
+          )}
 
           <CenterPane
             hidden={!showCenterPane}
@@ -669,6 +871,19 @@ export default function App() {
             }}
             onToast={showToast}
           />
+
+          {showCenterPane && showRightPane && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整右侧问答栏宽度"
+              title="拖动调整宽度（双击恢复默认）"
+              data-dragging={draggingPane === "right" ? "true" : undefined}
+              onPointerDown={(e) => startPaneResize("right", e)}
+              onDoubleClick={() => resetPaneWidth("right")}
+              className="rp-resizer"
+            />
+          )}
 
           <ChatPane
             hidden={!showRightPane}
