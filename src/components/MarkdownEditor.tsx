@@ -832,8 +832,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             viewMode === "preview"
               ? "hidden"
               : viewMode === "split"
-              ? "w-1/2 border-r"
-              : "w-full"
+              ? "flex flex-col w-1/2 border-r"
+              : "flex flex-col w-full"
           }`}
           style={{ borderColor: "var(--rp-border)" }}
         />

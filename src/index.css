@@ -608,7 +608,7 @@ kbd {
 .rp-prose th { background: var(--rp-surface-subtle); font-weight: 600; }
 
 /* CodeMirror 6 Markdown Editor host */
-.rp-cm-host { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.rp-cm-host { height: 100%; min-height: 0; }
 .rp-cm-host .cm-editor { height: 100%; background: transparent; color: var(--rp-text); outline: none; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.7; }
 .rp-cm-host .cm-scroller { font-family: inherit; overflow: auto; }
 .rp-cm-host .cm-content { padding: 16px 20px 48px; caret-color: var(--rp-text); }
