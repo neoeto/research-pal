@@ -95,6 +95,8 @@ export default function App() {
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
   const [rightSidebarMaximized, setRightSidebarMaximized] = useState(false);
+  const [paneAnimating, setPaneAnimating] = useState(false);
+  const hasMountedLayoutRef = useRef(false);
   const [paneWidths, setPaneWidths] = useState(loadSavedPaneWidths);
   const [draggingPane, setDraggingPane] = useState<"left" | "right" | null>(
     null
@@ -689,21 +691,21 @@ export default function App() {
     });
   }, []);
 
+  // Clip pane slots only while animating so floating glass shadows stay unclipped when idle
+  useEffect(() => {
+    if (!hasMountedLayoutRef.current) {
+      hasMountedLayoutRef.current = true;
+      return;
+    }
+    setPaneAnimating(true);
+    const t = window.setTimeout(() => setPaneAnimating(false), 300);
+    return () => window.clearTimeout(t);
+  }, [leftSidebarOpen, rightSidebarOpen, rightSidebarMaximized]);
+
   const showLeftPane = leftSidebarOpen && !rightSidebarMaximized;
   const showCenterPane = !rightSidebarMaximized;
   const showRightPane = rightSidebarOpen || rightSidebarMaximized;
-
-  const gridTemplateColumns = rightSidebarMaximized
-    ? "minmax(0, 1fr)"
-    : [
-        showLeftPane ? `${paneWidths.left}px` : null,
-        showLeftPane ? "var(--rp-resizer-w)" : null,
-        "minmax(0, 1fr)",
-        showRightPane ? "var(--rp-resizer-w)" : null,
-        showRightPane ? `${paneWidths.right}px` : null,
-      ]
-        .filter(Boolean)
-        .join(" ");
+  const isResizingAny = draggingPane !== null;
 
   const handleToggleLeftSidebar = () => {
     if (rightSidebarMaximized) {
@@ -775,12 +777,22 @@ export default function App() {
 
         <main
           ref={workbenchRef}
-          className="rp-workbench flex-1 min-h-0 grid"
-          style={{ gridTemplateColumns }}
+          className="rp-workbench flex-1 min-h-0 flex"
         >
-          <SourcesPane
-            hidden={!showLeftPane}
-            space={activeSpace}
+          <div
+            className="rp-pane-slot rp-pane-slot-left"
+            data-open={String(showLeftPane)}
+            data-animating={String(paneAnimating)}
+            data-resizing={String(isResizingAny)}
+            aria-hidden={!showLeftPane}
+            style={{ width: showLeftPane ? `${paneWidths.left}px` : "0px" }}
+          >
+            <div
+              className="rp-pane-inner"
+              style={{ width: `${paneWidths.left}px` }}
+            >
+              <SourcesPane
+                space={activeSpace}
             sources={sources}
             activeSourceId={activeSourceDetail?.source.id ?? null}
             isReaderOpen={centerTab === "reader"}
@@ -813,9 +825,15 @@ export default function App() {
             onRevealSpaceDir={() => {
               if (activeSpace) api.revealInFinder(activeSpace.path);
             }}
-          />
+              />
+            </div>
+          </div>
 
-          {showLeftPane && showCenterPane && (
+          <div
+            className="rp-resizer-slot"
+            data-open={String(showLeftPane && showCenterPane)}
+            data-resizing={String(isResizingAny)}
+          >
             <div
               role="separator"
               aria-orientation="vertical"
@@ -826,11 +844,19 @@ export default function App() {
               onDoubleClick={() => resetPaneWidth("left")}
               className="rp-resizer"
             />
-          )}
+          </div>
 
-          <CenterPane
-            hidden={!showCenterPane}
-            activeTab={centerTab}
+          <div
+            className="rp-pane-slot rp-pane-slot-center"
+            data-open={String(showCenterPane)}
+            data-animating={String(paneAnimating)}
+            data-resizing={String(isResizingAny)}
+            aria-hidden={!showCenterPane}
+          >
+            <div className="rp-pane-center-inner">
+              <CenterPane
+                bothSidebarsHidden={!showLeftPane && !showRightPane}
+                activeTab={centerTab}
             onChangeTab={setCenterTab}
             spaceName={activeSpace?.name || "research-pal"}
             sourceCount={sources.length}
@@ -870,9 +896,15 @@ export default function App() {
               showToast(`已更新「${updated.title}」并重建索引`);
             }}
             onToast={showToast}
-          />
+              />
+            </div>
+          </div>
 
-          {showCenterPane && showRightPane && (
+          <div
+            className="rp-resizer-slot"
+            data-open={String(showCenterPane && showRightPane)}
+            data-resizing={String(isResizingAny)}
+          >
             <div
               role="separator"
               aria-orientation="vertical"
@@ -883,11 +915,28 @@ export default function App() {
               onDoubleClick={() => resetPaneWidth("right")}
               className="rp-resizer"
             />
-          )}
+          </div>
 
-          <ChatPane
-            hidden={!showRightPane}
-            isMaximized={rightSidebarMaximized}
+          <div
+            className="rp-pane-slot rp-pane-slot-right"
+            data-open={String(showRightPane)}
+            data-maximized={String(rightSidebarMaximized)}
+            data-animating={String(paneAnimating)}
+            data-resizing={String(isResizingAny)}
+            aria-hidden={!showRightPane}
+            style={{
+              flexBasis: showRightPane ? `${paneWidths.right}px` : "0px",
+            }}
+          >
+            <div
+              className="rp-pane-inner"
+              style={{
+                width: rightSidebarMaximized ? "100%" : `${paneWidths.right}px`,
+                minWidth: rightSidebarMaximized ? `${paneWidths.right}px` : undefined,
+              }}
+            >
+              <ChatPane
+                isMaximized={rightSidebarMaximized}
             selectedCount={sources.filter((s) => s.selected).length}
             sessions={sessions}
             activeSessionId={activeSessionId}
@@ -922,7 +971,9 @@ export default function App() {
             onAsk={handleAsk}
             onSaveAsNote={handleSaveAsNote}
             onJumpCitation={handleJumpCitation}
-          />
+              />
+            </div>
+          </div>
         </main>
       </div>
 

@@ -7,6 +7,7 @@ import { PdfViewer } from "./PdfViewer";
 
 interface CenterPaneProps {
   hidden?: boolean;
+  bothSidebarsHidden?: boolean;
   activeTab: "overview" | "matrix" | "reader";
   onChangeTab: (tab: "overview" | "matrix" | "reader") => void;
   spaceName: string;
@@ -30,6 +31,7 @@ interface CenterPaneProps {
 
 export const CenterPane: React.FC<CenterPaneProps> = ({
   hidden = false,
+  bothSidebarsHidden = false,
   activeTab,
   onChangeTab,
   spaceName,
@@ -322,6 +324,10 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
     );
   };
 
+  const contentWidthClass = `${
+    bothSidebarsHidden ? "max-w-[70%]" : "max-w-4xl"
+  } w-full mx-auto transition-[max-width] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]`;
+
   return (
     <section
       className={`rp-glass-center flex-col min-h-0 ${
@@ -423,7 +429,7 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
       {/* Body */}
       <div className="flex-1 rp-scroll">
         {activeTab === "overview" && (
-          <div className="max-w-3xl mx-auto px-6 sm:px-10 py-8 animate-in">
+          <div className={`${contentWidthClass} px-6 sm:px-10 py-8 animate-in`}>
             <div
               className="pb-6 border-b"
               style={{ borderColor: "var(--rp-border)" }}
@@ -595,7 +601,7 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
         )}
 
         {activeTab === "matrix" && (
-          <div className="max-w-3xl mx-auto px-6 sm:px-10 py-8 animate-in">
+          <div className={`${contentWidthClass} px-6 sm:px-10 py-8 animate-in`}>
             <div
               className="flex flex-wrap items-end justify-between gap-3 pb-5 border-b mb-6"
               style={{ borderColor: "var(--rp-border)" }}
@@ -733,7 +739,7 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
                   </div>
                 </div>
 
-                <div className="max-w-3xl w-full mx-auto px-5 sm:px-10 py-6 space-y-5">
+                <div className={`${contentWidthClass} px-5 sm:px-10 py-6 space-y-5`}>
                   {/* Single-source AI summary card */}
                   <details
                     open
