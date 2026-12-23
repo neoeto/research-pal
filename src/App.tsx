@@ -858,7 +858,7 @@ export default function App() {
                 bothSidebarsHidden={!showLeftPane && !showRightPane}
                 activeTab={centerTab}
             onChangeTab={setCenterTab}
-            spaceName={activeSpace?.name || "research-pal"}
+            spaceName={activeSpace?.name || "ResearchPal"}
             sourceCount={sources.length}
             sources={sources}
             synthesis={synthesis}

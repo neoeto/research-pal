@@ -66,7 +66,7 @@ async function requestJson<T>(
     const msg =
       err instanceof DOMException && err.name === "AbortError"
         ? "连接桌面端超时"
-        : "无法连接 research-pal 桌面端，请确认应用已启动且桥接服务已开启";
+        : "无法连接 ResearchPal 桌面端，请确认应用已启动且桥接服务已开启";
     return {
       ok: false,
       status: 0,

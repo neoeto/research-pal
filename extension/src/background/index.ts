@@ -82,7 +82,7 @@ async function notifyUser(
     chrome.notifications.create({
       type: "basic",
       iconUrl: "icons/128.png",
-      title: "research-pal",
+      title: "ResearchPal",
       message: text,
     });
   } catch {
@@ -103,7 +103,7 @@ async function rebuildContextMenus(providedSpaces?: Space[]) {
 
   chrome.contextMenus.create({
     id: MENU_ROOT,
-    title: "research-pal",
+    title: "ResearchPal",
     contexts: ["selection", "page", "link"],
   });
 
@@ -324,7 +324,7 @@ async function clipActiveSelectionToSpace(tab: chrome.tabs.Tab, spaceId: string)
     selectionMd: extracted.selectionMd,
   });
   if (res.ok) {
-    await notifyUser(tab.id, "已将选中文本收录到 research-pal", "ok");
+    await notifyUser(tab.id, "已将选中文本收录到 ResearchPal", "ok");
   } else if (res.queued) {
     await notifyUser(tab.id, "桌面端未启动，摘录已暂存待同步队列", "warn");
   } else {
@@ -353,7 +353,7 @@ async function saveActivePageToSpace(tab: chrome.tabs.Tab, spaceId: string) {
     text: extracted.text,
   });
   if (res.ok) {
-    await notifyUser(tab.id, "已将整个网页收录到 research-pal", "ok");
+    await notifyUser(tab.id, "已将整个网页收录到 ResearchPal", "ok");
   } else if (res.status === 409) {
     await notifyUser(tab.id, "该网页已存在于目标专题（可在弹窗选择覆盖更新）", "warn");
   } else if (res.queued) {
@@ -434,7 +434,7 @@ chrome.commands.onCommand.addListener(async (command) => {
     spaceId = cached[0]?.id || "";
   }
   if (!spaceId) {
-    await notifyUser(tab.id, "请先在 research-pal 插件中连接桌面端并选择默认专题", "warn");
+    await notifyUser(tab.id, "请先在 ResearchPal 插件中连接桌面端并选择默认专题", "warn");
     return;
   }
   if (command === "clip-selection") {

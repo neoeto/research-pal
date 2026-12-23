@@ -67,7 +67,7 @@ export default function OptionsApp() {
       setBusy(false);
       setStatus({
         kind: "err",
-        text: "无法连接桌面端桥接服务，请确认 research-pal 已启动且端口一致",
+        text: "无法连接桌面端桥接服务，请确认 ResearchPal 已启动且端口一致",
       });
       return;
     }
@@ -167,7 +167,7 @@ export default function OptionsApp() {
           </div>
           <div>
             <h1 className="text-[17px] font-semibold leading-tight">
-              research-pal 浏览器插件设置
+              ResearchPal 浏览器插件设置
             </h1>
             <p
               className="text-[12px]"

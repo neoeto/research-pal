@@ -27,7 +27,7 @@ fn bootstrap_default_space() {
     };
 
     let dir = Path::new(&space.path);
-    let sample_body = "# research-pal 快速上手指南\n\n\
+    let sample_body = "# ResearchPal 快速上手指南\n\n\
 ## 一、专题完全隔离\n\n\
 每个调研专题都有独立的本地目录（raw/、sources/、synthesis/、notes/）和独立的 space.sqlite 索引库，可直接用 iCloud / Git 备份，也可配合 Obsidian 浏览。\n\n\
 ## 二、如何收录需要登录的网页\n\n\
@@ -39,7 +39,7 @@ fn bootstrap_default_space() {
 
     let src_id = Uuid::new_v4().to_string();
     let tags = vec!["使用指南".to_string(), "本地优先".to_string()];
-    let summary = "介绍 research-pal 的专题隔离存储目录、内置 WKWebView 登录收录、严格闭卷引用核验与 Keychain 安全配置方式。";
+    let summary = "介绍 ResearchPal 的专题隔离存储目录、内置 WKWebView 登录收录、严格闭卷引用核验与 Keychain 安全配置方式。";
     let key_points = vec![
         "每个专题独立目录与 space.sqlite，索引可随时从磁盘重建。".to_string(),
         "内置 WKWebView 窗口持久化登录态，点击「收录此页」直接读取渲染 DOM。".to_string(),
@@ -50,7 +50,7 @@ fn bootstrap_default_space() {
         dir,
         "notes",
         &src_id,
-        "research-pal 快速上手指南",
+        "ResearchPal 快速上手指南",
         "note",
         None,
         &tags,
@@ -66,7 +66,7 @@ fn bootstrap_default_space() {
             space_id: space.id.clone(),
             seq_num: 1,
             source_type: "note".to_string(),
-            title: "research-pal 快速上手指南".to_string(),
+            title: "ResearchPal 快速上手指南".to_string(),
             author_or_origin: "notes/getting-started.md".to_string(),
             url: None,
             raw_path: None,
@@ -89,7 +89,7 @@ fn bootstrap_default_space() {
 
     let synth = models::SynthesisDoc {
         space_id: space.id,
-        overview_intro: "欢迎使用 research-pal！你可以直接删除这个示例专题，或往左侧拖入自己的 PDF、DOCX、Markdown 与网页开始调研。".to_string(),
+        overview_intro: "欢迎使用 ResearchPal！你可以直接删除这个示例专题，或往左侧拖入自己的 PDF、DOCX、Markdown 与网页开始调研。".to_string(),
         sections: vec![
             models::SynthesisSection {
                 id: "core".to_string(),
@@ -146,13 +146,13 @@ pub fn run() {
             let main_win_item =
                 MenuItem::with_id(app, "show-main", "打开主窗口", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出 research-pal", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出 ResearchPal", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&quick_drop_item, &main_win_item, &sep, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .show_menu_on_left_click(true)
-                .tooltip("research-pal · ⌥Space 呼出速丢框")
+                .tooltip("ResearchPal · ⌥Space 呼出速丢框")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quick-drop" => {
                         let _ = commands::toggle_quick_drop(app.clone());
@@ -230,5 +230,5 @@ pub fn run() {
             commands::show_main_window,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running research-pal");
+        .expect("error while running ResearchPal");
 }

@@ -97,7 +97,7 @@ export function extractFullPage(): PageExtractResult {
     return {
       ok: false,
       code: "UNSUPPORTED_PAGE",
-      error: "当前页面是 PDF 预览页，建议下载后直接拖入 research-pal 桌面端，或切换到「速记」保存链接。",
+      error: "当前页面是 PDF 预览页，建议下载后直接拖入 ResearchPal 桌面端，或切换到「速记」保存链接。",
       url,
       title,
       html: "",

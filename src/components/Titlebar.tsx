@@ -118,46 +118,6 @@ export const Titlebar: React.FC<TitlebarProps> = ({
           </svg>
         </button>
 
-        <span
-          className="w-px h-3.5 mx-0.5 shrink-0"
-          style={{ background: "var(--rp-border)" }}
-        />
-
-        <div
-          className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0"
-          style={{
-            background: "var(--rp-accent)",
-            color: "var(--rp-accent-fg)",
-          }}
-        >
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-            <path
-              d="M3 2.5h6.5L13 6v7.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-            <path
-              d="M5 7.5h6M5 10.5h4"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        </div>
-
-        <span
-          className="text-[12.5px] font-medium tracking-tight hidden lg:inline"
-          style={{ color: "var(--rp-text-secondary)" }}
-        >
-          research-pal
-        </span>
-        <span
-          className="hidden lg:inline text-xs"
-          style={{ color: "var(--rp-border-strong)" }}
-        >
-          /
-        </span>
-
         <div className="relative min-w-0" ref={menuRef}>
           <button
             onClick={() => setMenuOpen((v) => !v)}

@@ -368,7 +368,7 @@ async function renderExpandedCard(sel: SelectionExtractResult, rect: DOMRect) {
   title.className = "title";
   const dot = document.createElement("span");
   dot.className = "dot";
-  title.append(dot, document.createTextNode("添加到 research-pal"));
+  title.append(dot, document.createTextNode("添加到 ResearchPal"));
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "icon-btn";
@@ -545,7 +545,7 @@ async function renderExpandedCard(sel: SelectionExtractResult, rect: DOMRect) {
       showInPageToast(
         appendCheckbox?.checked && existingClip
           ? "已追加到已有摘录笔记"
-          : "已收录摘录到 research-pal",
+          : "已收录摘录到 ResearchPal",
         "ok"
       );
     } else if (res.queued) {

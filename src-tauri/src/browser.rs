@@ -25,7 +25,7 @@ pub fn open_or_navigate_browser(app: &AppHandle, raw_url: &str) -> Result<Browse
     }
 
     let win = WebviewWindowBuilder::new(app, BROWSER_LABEL, WebviewUrl::External(parsed))
-        .title("research-pal · 内置浏览器（登录后回主窗口点「收录此页」）")
+        .title("ResearchPal · 内置浏览器（登录后回主窗口点「收录此页」）")
         .inner_size(1080.0, 760.0)
         .min_inner_size(640.0, 480.0)
         .center()

@@ -471,7 +471,7 @@ export default function PopupApp() {
               />
             </svg>
           </div>
-          <span className="text-[12.5px] font-semibold truncate">research-pal</span>
+          <span className="text-[12.5px] font-semibold truncate">ResearchPal</span>
           <span
             className="inline-flex items-center gap-1 text-[10.5px] px-1.5 py-0.5 rounded-full shrink-0"
             style={{
