@@ -1,9 +1,80 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage, ChatSession, Citation } from "../types";
 import { Select } from "./Select";
+
+const REMARK_PLUGINS = [remarkGfm];
+const POPOVER_WIDTH = 320;
+const POPOVER_GAP = 8;
+const POPOVER_EDGE_MARGIN = 12;
+
+interface AssistantMessageContentProps {
+  content: string;
+  citations: Citation[];
+  onCiteEnter: (cite: Citation, el: HTMLButtonElement) => void;
+  onCiteLeave: () => void;
+  onCiteClick: (cite: Citation) => void;
+}
+
+const AssistantMessageContent = React.memo<AssistantMessageContentProps>(
+  ({ content, citations, onCiteEnter, onCiteLeave, onCiteClick }) => {
+    const citeMap = useMemo(
+      () => new Map(citations.map((c) => [c.marker, c])),
+      [citations]
+    );
+    const transformed = useMemo(
+      () => content.replace(/\[(\d+)\]/g, "[[$1]](#rcite-$1)"),
+      [content]
+    );
+    const components = useMemo<Components>(
+      () => ({
+        a: ({ href, children }) => {
+          if (href && href.startsWith("#rcite-")) {
+            const n = Number(href.replace("#rcite-", ""));
+            const cite = citeMap.get(n);
+            if (!cite) return <span>[{n}]</span>;
+            return (
+              <button
+                type="button"
+                className="cite-btn"
+                onMouseEnter={(e) => onCiteEnter(cite, e.currentTarget)}
+                onMouseLeave={onCiteLeave}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onCiteClick(cite);
+                }}
+              >
+                [{n}]
+              </button>
+            );
+          }
+          return <span>{children}</span>;
+        },
+      }),
+      [citeMap, onCiteEnter, onCiteLeave, onCiteClick]
+    );
+
+    return (
+      <div className="rp-prose text-[13px]" style={{ color: "var(--rp-text)" }}>
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
+          {transformed}
+        </ReactMarkdown>
+      </div>
+    );
+  }
+);
+AssistantMessageContent.displayName = "AssistantMessageContent";
+
+interface HoveredCiteState {
+  cite: Citation;
+  x: number;
+  y: number;
+  anchorTop: number;
+  anchorBottom: number;
+}
 
 interface ChatPaneProps {
   hidden?: boolean;
@@ -41,12 +112,118 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
   onJumpCitation,
 }) => {
   const [input, setInput] = useState("");
-  const [hoveredCite, setHoveredCite] = useState<{
-    cite: Citation;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [hoveredCite, setHoveredCite] = useState<HoveredCiteState | null>(null);
   const feedRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const activeAnchorRef = useRef<HTMLElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const onJumpCitationRef = useRef(onJumpCitation);
+  onJumpCitationRef.current = onJumpCitation;
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const closePopover = useCallback(() => {
+    clearCloseTimer();
+    activeAnchorRef.current = null;
+    setHoveredCite(null);
+  }, [clearCloseTimer]);
+
+  const scheduleClosePopover = useCallback(() => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      activeAnchorRef.current = null;
+      setHoveredCite(null);
+      closeTimerRef.current = null;
+    }, 120);
+  }, [clearCloseTimer]);
+
+  const handleCiteEnter = useCallback(
+    (cite: Citation, el: HTMLButtonElement) => {
+      clearCloseTimer();
+      activeAnchorRef.current = el;
+      const rect = el.getBoundingClientRect();
+      const x = Math.max(
+        POPOVER_EDGE_MARGIN,
+        Math.min(
+          window.innerWidth - POPOVER_WIDTH - POPOVER_EDGE_MARGIN,
+          rect.left - POPOVER_WIDTH / 2 + rect.width / 2
+        )
+      );
+      const estimatedH = 160;
+      const y =
+        rect.bottom + estimatedH + POPOVER_EDGE_MARGIN > window.innerHeight
+          ? Math.max(POPOVER_EDGE_MARGIN, rect.top - estimatedH - POPOVER_GAP)
+          : rect.bottom + POPOVER_GAP;
+      setHoveredCite({
+        cite,
+        x,
+        y,
+        anchorTop: rect.top,
+        anchorBottom: rect.bottom,
+      });
+    },
+    [clearCloseTimer]
+  );
+
+  const handleCiteClick = useCallback(
+    (cite: Citation) => {
+      closePopover();
+      onJumpCitationRef.current(cite);
+    },
+    [closePopover]
+  );
+
+  useEffect(() => clearCloseTimer, [clearCloseTimer]);
+
+  useEffect(() => {
+    closePopover();
+  }, [activeSessionId, hidden, closePopover]);
+
+  useLayoutEffect(() => {
+    if (!hoveredCite || !popoverRef.current) return;
+    const h = popoverRef.current.offsetHeight;
+    if (!h) return;
+    const fitsBelow =
+      hoveredCite.anchorBottom + POPOVER_GAP + h + POPOVER_EDGE_MARGIN <=
+      window.innerHeight;
+    const nextY = fitsBelow
+      ? hoveredCite.anchorBottom + POPOVER_GAP
+      : Math.max(POPOVER_EDGE_MARGIN, hoveredCite.anchorTop - POPOVER_GAP - h);
+    if (Math.abs(nextY - hoveredCite.y) > 1) {
+      setHoveredCite((prev) => (prev ? { ...prev, y: nextY } : prev));
+    }
+  }, [hoveredCite]);
+
+  useEffect(() => {
+    if (!hoveredCite) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && popoverRef.current?.contains(target)) return;
+      if (target && activeAnchorRef.current?.contains(target)) return;
+      closePopover();
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closePopover();
+    };
+    const feedEl = feedRef.current;
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", closePopover);
+    window.addEventListener("blur", closePopover);
+    feedEl?.addEventListener("scroll", closePopover, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", closePopover);
+      window.removeEventListener("blur", closePopover);
+      feedEl?.removeEventListener("scroll", closePopover);
+    };
+  }, [hoveredCite, closePopover]);
 
   useEffect(() => {
     if (feedRef.current) {
@@ -59,59 +236,6 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
     if (!q || asking) return;
     onAsk(q);
     if (text === undefined) setInput("");
-  };
-
-  const renderAssistantText = (msg: ChatMessage) => {
-    const citeMap = new Map(msg.citations.map((c) => [c.marker, c]));
-    const transformed = msg.content.replace(/\[(\d+)\]/g, "[[$1]](#rcite-$1)");
-
-    return (
-      <div className="rp-prose text-[13px]" style={{ color: "var(--rp-text)" }}>
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          components={{
-            a: ({ href, children }) => {
-              if (href && href.startsWith("#rcite-")) {
-                const n = Number(href.replace("#rcite-", ""));
-                const cite = citeMap.get(n);
-                if (!cite) return <span>[{n}]</span>;
-                return (
-                  <button
-                    className="cite-btn"
-                    onMouseEnter={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const popW = 320;
-                      const x = Math.max(
-                        12,
-                        Math.min(
-                          window.innerWidth - popW - 12,
-                          rect.left - popW / 2 + rect.width / 2
-                        )
-                      );
-                      const y =
-                        rect.bottom + 150 > window.innerHeight
-                          ? rect.top - 150
-                          : rect.bottom + 8;
-                      setHoveredCite({ cite, x, y });
-                    }}
-                    onMouseLeave={() => setHoveredCite(null)}
-                    onClick={() => {
-                      setHoveredCite(null);
-                      onJumpCitation(cite);
-                    }}
-                  >
-                    [{n}]
-                  </button>
-                );
-              }
-              return <span>{children}</span>;
-            },
-          }}
-        >
-          {transformed}
-        </ReactMarkdown>
-      </div>
-    );
   };
 
   return (
@@ -264,7 +388,13 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
                     </div>
                   )}
 
-                  {renderAssistantText(m)}
+                  <AssistantMessageContent
+                    content={m.content}
+                    citations={m.citations}
+                    onCiteEnter={handleCiteEnter}
+                    onCiteLeave={scheduleClosePopover}
+                    onCiteClick={handleCiteClick}
+                  />
 
                   <div
                     className="mt-3 pt-2 border-t flex items-center justify-between text-[11px]"
@@ -411,13 +541,28 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
       {hoveredCite &&
         createPortal(
           <div
-            className="fixed z-[90] w-80 max-w-[90vw] rounded-lg border p-3 pointer-events-none"
+            ref={popoverRef}
+            role="button"
+            tabIndex={0}
+            className="fixed z-[90] w-80 max-w-[90vw] rounded-lg border p-3 cursor-pointer transition-colors"
             style={{
               left: hoveredCite.x,
               top: hoveredCite.y,
               background: "var(--rp-surface)",
               borderColor: "var(--rp-border-strong)",
               boxShadow: "var(--rp-popover-shadow)",
+            }}
+            onMouseEnter={clearCloseTimer}
+            onMouseLeave={scheduleClosePopover}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleCiteClick(hoveredCite.cite);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleCiteClick(hoveredCite.cite);
+              }
             }}
           >
             <div className="flex items-center justify-between gap-2 mb-1.5">

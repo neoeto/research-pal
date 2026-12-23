@@ -404,14 +404,18 @@ export default function App() {
 
   const openSourceReader = async (sourceId: string, jump?: Omit<JumpTarget, "nonce">) => {
     if (!activeSpaceId) return;
-    const detail = await api.getSourceDetail(activeSpaceId, sourceId);
-    setActiveSourceDetail(detail);
-    setCenterTab("reader");
-    setRightSidebarMaximized(false);
-    if (jump) {
-      setJumpTarget({ ...jump, nonce: Date.now() });
-    } else {
-      setJumpTarget(null);
+    try {
+      const detail = await api.getSourceDetail(activeSpaceId, sourceId);
+      setActiveSourceDetail(detail);
+      setCenterTab("reader");
+      setRightSidebarMaximized(false);
+      if (jump) {
+        setJumpTarget({ ...jump, nonce: Date.now() });
+      } else {
+        setJumpTarget(null);
+      }
+    } catch (e) {
+      showToast(`打开出处原文失败: ${e}`);
     }
   };
 
