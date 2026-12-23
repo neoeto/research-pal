@@ -6,6 +6,7 @@ import { MarkdownEditor, type MarkdownViewMode } from "./MarkdownEditor";
 import { PdfViewer } from "./PdfViewer";
 
 interface CenterPaneProps {
+  hidden?: boolean;
   activeTab: "overview" | "matrix" | "reader";
   onChangeTab: (tab: "overview" | "matrix" | "reader") => void;
   spaceName: string;
@@ -28,6 +29,7 @@ interface CenterPaneProps {
 }
 
 export const CenterPane: React.FC<CenterPaneProps> = ({
+  hidden = false,
   activeTab,
   onChangeTab,
   spaceName,
@@ -322,7 +324,9 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
 
   return (
     <section
-      className="rp-glass-center flex flex-col min-h-0"
+      className={`rp-glass-center flex-col min-h-0 ${
+        hidden ? "hidden" : "flex"
+      }`}
       style={{ background: "var(--rp-canvas)" }}
     >
       {/* Tab Bar */}

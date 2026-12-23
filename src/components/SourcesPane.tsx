@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import type { Source, Space } from "../types";
 
 interface SourcesPaneProps {
+  hidden?: boolean;
   space: Space | null;
   sources: Source[];
   activeSourceId: string | null;
@@ -25,6 +26,7 @@ const TYPE_LABEL: Record<string, string> = {
 };
 
 export const SourcesPane: React.FC<SourcesPaneProps> = ({
+  hidden = false,
   space,
   sources,
   activeSourceId,
@@ -57,7 +59,9 @@ export const SourcesPane: React.FC<SourcesPaneProps> = ({
 
   return (
     <aside
-      className="rp-glass-pane flex flex-col min-h-0 border-r"
+      className={`rp-glass-pane flex-col min-h-0 border-r ${
+        hidden ? "hidden" : "flex"
+      }`}
       style={{
         background: "var(--rp-sidebar)",
         borderColor: "var(--rp-border)",

@@ -6,6 +6,8 @@ import type { ChatMessage, ChatSession, Citation } from "../types";
 import { Select } from "./Select";
 
 interface ChatPaneProps {
+  hidden?: boolean;
+  isMaximized?: boolean;
   selectedCount: number;
   sessions: ChatSession[];
   activeSessionId: string | null;
@@ -22,6 +24,8 @@ interface ChatPaneProps {
 }
 
 export const ChatPane: React.FC<ChatPaneProps> = ({
+  hidden = false,
+  isMaximized = false,
   selectedCount,
   sessions,
   activeSessionId,
@@ -112,7 +116,9 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
 
   return (
     <aside
-      className="rp-glass-pane flex flex-col min-h-0 border-l"
+      className={`rp-glass-pane flex-col min-h-0 ${
+        isMaximized ? "border-l-0" : "border-l"
+      } ${hidden ? "hidden" : "flex"}`}
       style={{
         background: "var(--rp-sidebar)",
         borderColor: "var(--rp-border)",
@@ -199,7 +205,12 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
       )}
 
       {/* Messages */}
-      <div ref={feedRef} className="flex-1 rp-scroll px-3.5 py-4 space-y-4">
+      <div ref={feedRef} className="flex-1 rp-scroll px-3.5 py-4">
+        <div
+          className={`space-y-4 ${
+            isMaximized ? "max-w-3xl mx-auto w-full" : ""
+          }`}
+        >
         {messages.length === 0 ? (
           <div
             className="px-3 py-10 text-center space-y-2 text-[12.5px]"
@@ -322,6 +333,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
             正在检索并校验出处...
           </div>
         )}
+        </div>
       </div>
 
       {/* Composer */}
@@ -329,6 +341,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
         className="px-3 pb-3 pt-2 border-t shrink-0"
         style={{ borderColor: "var(--rp-border)" }}
       >
+        <div className={isMaximized ? "max-w-3xl mx-auto w-full" : ""}>
         <div className="flex items-center gap-1.5 mb-2 overflow-x-auto whitespace-nowrap">
           {["总结这些资料的核心结论", "有哪些关键步骤或注意点"].map((q) => (
             <button
@@ -390,6 +403,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
               发送
             </button>
           </div>
+        </div>
         </div>
       </div>
 

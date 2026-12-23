@@ -64,6 +64,9 @@ export default function App() {
 
   const [showAddSource, setShowAddSource] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
+  const [rightSidebarMaximized, setRightSidebarMaximized] = useState(false);
   const [settingsModal, setSettingsModal] = useState<{
     open: boolean;
     tab: "appearance" | "models" | "extension";
@@ -134,12 +137,16 @@ export default function App() {
           setSettingsModal((s) => ({ ...s, open: false }));
           return;
         }
+        if (!showAddSource && rightSidebarMaximized) {
+          setRightSidebarMaximized(false);
+          return;
+        }
         // AddSourceModal handles its own Escape hierarchy (search -> unmaximize -> discard guard -> close)
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [settingsModal.open, showSearch]);
+  }, [rightSidebarMaximized, settingsModal.open, showAddSource, showSearch]);
 
   // Track macOS fullscreen state so overlay titlebar traffic-light inset collapses cleanly
   useEffect(() => {
@@ -255,6 +262,7 @@ export default function App() {
             const detail = await api.getSourceDetail(spaceId, sourceId);
             setActiveSourceDetail(detail);
             setCenterTab("reader");
+            setRightSidebarMaximized(false);
             setJumpTarget(null);
           } catch {
             // ignore if source missing
@@ -362,6 +370,7 @@ export default function App() {
     const detail = await api.getSourceDetail(activeSpaceId, sourceId);
     setActiveSourceDetail(detail);
     setCenterTab("reader");
+    setRightSidebarMaximized(false);
     if (jump) {
       setJumpTarget({ ...jump, nonce: Date.now() });
     } else {
@@ -494,6 +503,47 @@ export default function App() {
       : "离线检索模式 · 未配置 Key"
     : "";
 
+  const showLeftPane = leftSidebarOpen && !rightSidebarMaximized;
+  const showCenterPane = !rightSidebarMaximized;
+  const showRightPane = rightSidebarOpen || rightSidebarMaximized;
+
+  const gridTemplateColumns = rightSidebarMaximized
+    ? "minmax(0, 1fr)"
+    : [
+        showLeftPane ? "272px" : null,
+        "minmax(0, 1fr)",
+        showRightPane ? "368px" : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+  const handleToggleLeftSidebar = () => {
+    if (rightSidebarMaximized) {
+      setRightSidebarMaximized(false);
+      setLeftSidebarOpen(true);
+      return;
+    }
+    setLeftSidebarOpen((v) => !v);
+  };
+
+  const handleToggleRightSidebar = () => {
+    if (rightSidebarMaximized) {
+      setRightSidebarMaximized(false);
+      setRightSidebarOpen(false);
+      return;
+    }
+    setRightSidebarOpen((v) => !v);
+  };
+
+  const handleToggleRightSidebarMaximize = () => {
+    if (rightSidebarMaximized) {
+      setRightSidebarMaximized(false);
+      return;
+    }
+    setRightSidebarOpen(true);
+    setRightSidebarMaximized(true);
+  };
+
   return (
     <>
       {/* Global customizable wallpaper / solid background layer */}
@@ -508,10 +558,14 @@ export default function App() {
         <Titlebar
           spaces={spaces}
           activeSpace={activeSpace}
-          isDark={settings?.appearance.isDark ?? false}
-          liquidGlass={settings?.appearance.liquidGlass ?? true}
+          leftSidebarOpen={showLeftPane}
+          rightSidebarOpen={showRightPane}
+          rightSidebarMaximized={rightSidebarMaximized}
           browserStatus={browserStatus}
           capturingBrowser={capturingBrowser}
+          onToggleLeftSidebar={handleToggleLeftSidebar}
+          onToggleRightSidebar={handleToggleRightSidebar}
+          onToggleRightSidebarMaximize={handleToggleRightSidebarMaximize}
           onSelectSpace={handleSelectSpace}
           onCreateSpace={handleCreateSpace}
           onOpenSearch={() => setShowSearch(true)}
@@ -526,16 +580,6 @@ export default function App() {
             setBrowserStatus(st);
           }}
           onToggleQuickDrop={() => api.toggleQuickDrop()}
-          onOpenAppearance={() =>
-            setSettingsModal({ open: true, tab: "appearance" })
-          }
-          onToggleTheme={() => {
-            if (!settings) return;
-            handleAppearanceChange({
-              ...settings.appearance,
-              isDark: !settings.appearance.isDark,
-            });
-          }}
           onOpenSettings={() =>
             setSettingsModal({ open: true, tab: "models" })
           }
@@ -543,9 +587,10 @@ export default function App() {
 
         <main
           className="rp-workbench flex-1 min-h-0 grid"
-          style={{ gridTemplateColumns: "272px minmax(0, 1fr) 368px" }}
+          style={{ gridTemplateColumns }}
         >
           <SourcesPane
+            hidden={!showLeftPane}
             space={activeSpace}
             sources={sources}
             activeSourceId={activeSourceDetail?.source.id ?? null}
@@ -582,6 +627,7 @@ export default function App() {
           />
 
           <CenterPane
+            hidden={!showCenterPane}
             activeTab={centerTab}
             onChangeTab={setCenterTab}
             spaceName={activeSpace?.name || "research-pal"}
@@ -625,6 +671,8 @@ export default function App() {
           />
 
           <ChatPane
+            hidden={!showRightPane}
+            isMaximized={rightSidebarMaximized}
             selectedCount={sources.filter((s) => s.selected).length}
             sessions={sessions}
             activeSessionId={activeSessionId}
