@@ -75,7 +75,7 @@ export default function App() {
 
   const [refreshingSynthesis, setRefreshingSynthesis] = useState(false);
   const [autoSyncLabel, setAutoSyncLabel] = useState<string | null>(
-    "已自动防抖同步"
+    "已自动归纳"
   );
   const [generatingConflicts, setGeneratingConflicts] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -157,6 +157,11 @@ export default function App() {
       }
     })().catch((e) => showToast(`初始化失败: ${e}`));
   }, [loadSpaceData, showToast]);
+
+  useEffect(() => {
+    const subscription = listen("backup-restored", () => window.location.reload());
+    return () => { void subscription.then(unlisten => unlisten()); };
+  }, []);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -240,7 +245,7 @@ export default function App() {
         const updated = await api.refreshSynthesis(spaceId);
         if (activeSpaceIdRef.current === spaceId) {
           setSynthesis(updated);
-          setAutoSyncLabel("已自动防抖同步");
+          setAutoSyncLabel("已自动归纳");
         }
       } catch {
         setAutoSyncLabel("自动同步稍后重试");

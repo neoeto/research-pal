@@ -32,6 +32,13 @@ export default function QuickDropApp() {
   }, []);
 
   useEffect(() => {
+    const subscription = listen("backup-restored", () => {
+      void reloadMeta();
+    });
+    return () => { void subscription.then(unlisten => unlisten()); };
+  }, [reloadMeta]);
+
+  useEffect(() => {
     reloadMeta();
 
     const unlisteners: Array<() => void> = [];

@@ -201,6 +201,10 @@ fn ingest_error_response(err: IngestError) -> Response {
 }
 
 async fn security_middleware(req: axum::extract::Request, next: Next) -> Response {
+    let _data_lease = match crate::backup::data_lease() {
+        Ok(lease) => lease,
+        Err(_) => return json_error(StatusCode::SERVICE_UNAVAILABLE, "backup_busy", "资料库正在生成快照或恢复，请稍后重试"),
+    };
     // Reject browser requests from regular web pages (CSRF / DNS-rebinding defense)
     if let Some(origin_val) = req.headers().get(header::ORIGIN) {
         if let Ok(origin_str) = origin_val.to_str() {

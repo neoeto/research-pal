@@ -1,3 +1,4 @@
+mod backup;
 mod bridge;
 mod browser;
 mod commands;
@@ -117,6 +118,7 @@ pub fn run() {
     use tauri::{Emitter, Manager};
     use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+    backup::initialize().expect("无法锁定资料库或恢复未完成的切换");
     bootstrap_default_space();
 
     tauri::Builder::default()
@@ -184,12 +186,23 @@ pub fn run() {
                 });
             }
 
+            backup::start_scheduler(app.handle().clone());
+
             // Start local loopback HTTP bridge for the Chrome companion extension
             bridge::start_if_enabled(app.handle().clone());
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            backup::get_backup_status,
+            backup::save_backup_config,
+            backup::test_backup_connection,
+            backup::run_backup,
+            backup::list_backups,
+            backup::prepare_restore,
+            backup::confirm_restore,
+            backup::discard_restore,
+            backup::rollback_restore,
             commands::get_settings,
             commands::save_settings,
             commands::get_extension_status,

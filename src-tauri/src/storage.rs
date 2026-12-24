@@ -61,13 +61,7 @@ pub fn regenerate_extension_token() -> Result<String, String> {
 }
 
 pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
-    let path = settings_path();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed to create config dir: {e}"))?;
-    }
-    let json = serde_json::to_string_pretty(settings)
-        .map_err(|e| format!("Failed to serialize settings: {e}"))?;
-    fs::write(&path, json).map_err(|e| format!("Failed to write settings: {e}"))
+    crate::backup::atomic_json(&settings_path(), settings)
 }
 
 #[cfg(target_os = "macos")]

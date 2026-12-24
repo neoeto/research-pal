@@ -382,10 +382,10 @@ export const Titlebar: React.FC<TitlebarProps> = ({
         <button
           type="button"
           onClick={onOpenSettings}
-          aria-label="外观、模型与本地存储设置"
+          aria-label="外观、模型与备份设置"
           className="w-7 h-7 rounded-md flex items-center justify-center transition-colors hover:bg-[var(--rp-hover)] cursor-pointer"
           style={{ color: "var(--rp-text-secondary)" }}
-          title="外观、模型与本地存储设置"
+          title="外观、模型与备份设置"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
             <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="2" />

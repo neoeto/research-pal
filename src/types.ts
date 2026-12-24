@@ -164,3 +164,38 @@ export interface JumpTarget {
   locationLabel?: string;
   nonce: number;
 }
+
+export interface BackupConfig {
+  url: string;
+  username: string;
+  directory: string;
+  encrypted: boolean;
+  automatic: boolean;
+  retention: number;
+}
+export interface BackupStatus {
+  config: BackupConfig;
+  hasWebdavPassword: boolean;
+  hasBackupPassword: boolean;
+  busy: boolean;
+  phase: string;
+  error: string | null;
+  warning: string | null;
+  lastSuccess: string | null;
+  rollbackAvailable: boolean;
+}
+export interface BackupRecord {
+  version: number;
+  id: string;
+  createdAt: string;
+  size: number;
+  sha256: string;
+  encrypted: boolean;
+}
+export interface RestorePreview {
+  token: string;
+  createdAt: string;
+  size: number;
+  encrypted: boolean;
+  spaceCount: number;
+}

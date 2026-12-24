@@ -140,12 +140,14 @@ pub fn save_settings(
     chat_api_key: Option<String>,
     embedding_api_key: Option<String>,
 ) -> Result<AppSettings, String> {
+    let _data_lease = crate::backup::data_lease()?;
     if let Some(k) = chat_api_key {
         storage::set_keychain_secret("chat_api_key", &k)?;
     }
     if let Some(k) = embedding_api_key {
         storage::set_keychain_secret("embedding_api_key", &k)?;
     }
+    crate::backup::claim_root(&settings.data_root)?;
     let mut updated = settings;
     updated.llm.has_chat_api_key = storage::get_keychain_secret("chat_api_key").is_some();
     updated.llm.has_embedding_api_key = storage::get_keychain_secret("embedding_api_key").is_some();
@@ -216,6 +218,7 @@ pub fn show_main_window(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn list_spaces() -> Result<Vec<Space>, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let settings = storage::load_settings();
     let mut spaces = storage::list_spaces_on_disk(&settings.data_root)?;
     for sp in spaces.iter_mut() {
@@ -228,6 +231,7 @@ pub fn list_spaces() -> Result<Vec<Space>, String> {
 
 #[tauri::command]
 pub fn create_space(name: String, description: String) -> Result<Space, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let settings = storage::load_settings();
     let space = storage::create_space_on_disk(&settings.data_root, &name, &description)?;
     let _ = db::open_space_db(Path::new(&space.path))?;
@@ -236,6 +240,7 @@ pub fn create_space(name: String, description: String) -> Result<Space, String> 
 
 #[tauri::command]
 pub fn list_sources(space_id: String) -> Result<Vec<Source>, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     db::list_sources(&conn)
@@ -243,6 +248,7 @@ pub fn list_sources(space_id: String) -> Result<Vec<Source>, String> {
 
 #[tauri::command]
 pub fn get_source_detail(space_id: String, source_id: String) -> Result<SourceDetail, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     let source = db::get_source(&conn, &source_id)?
@@ -278,6 +284,7 @@ pub fn strip_frontmatter(md: &str) -> &str {
 
 #[tauri::command]
 pub fn toggle_source_selected(space_id: String, source_id: String, selected: bool) -> Result<(), String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     db::toggle_source_selected(&conn, &source_id, selected)
@@ -285,6 +292,7 @@ pub fn toggle_source_selected(space_id: String, source_id: String, selected: boo
 
 #[tauri::command]
 pub fn set_all_sources_selected(space_id: String, selected: bool) -> Result<(), String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     db::set_all_sources_selected(&conn, selected)
@@ -292,6 +300,7 @@ pub fn set_all_sources_selected(space_id: String, selected: bool) -> Result<(), 
 
 #[tauri::command]
 pub fn delete_source(app: AppHandle, space_id: String, source_id: String) -> Result<(), String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     if let Some(src) = db::get_source(&conn, &source_id)? {
@@ -355,6 +364,7 @@ pub async fn add_text_source(
     content: String,
     source_type: Option<String>,
 ) -> Result<Source, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
     let hash = ingest::sha256_hex(content.as_bytes());
     let conn = db::open_space_db(&dir)?;
@@ -410,6 +420,7 @@ pub async fn update_text_source(
     title: String,
     content: String,
 ) -> Result<Source, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let trimmed = content.trim();
     if trimmed.is_empty() {
         return Err("内容不能为空".to_string());
@@ -472,6 +483,7 @@ pub async fn add_url_source(
     url: String,
     custom_title: Option<String>,
 ) -> Result<Source, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     if let Some(dup) = db::find_duplicate_source(&conn, "", Some(&url)) {
@@ -853,6 +865,7 @@ pub async fn import_local_file(
     file_path: String,
     pdf_pages: Option<Vec<(u32, String)>>,
 ) -> Result<Source, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
     storage::ensure_space_dirs(&dir)?;
 
@@ -954,6 +967,7 @@ pub async fn import_local_file(
 
 #[tauri::command]
 pub fn read_file_base64(file_path: String) -> Result<String, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let bytes = fs::read(&file_path).map_err(|e| format!("读取文件失败: {e}"))?;
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
@@ -980,6 +994,7 @@ pub fn browser_navigate_action(app: AppHandle, action: String) -> Result<Browser
 
 #[tauri::command]
 pub async fn capture_browser_page(app: AppHandle, space_id: String) -> Result<Source, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let captured = browser::capture_current_page(&app).await?;
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
     let (extracted_title, extracted_text) = ingest::extract_from_html(&captured.html, &captured.title);
@@ -1011,12 +1026,14 @@ pub async fn capture_browser_page(app: AppHandle, space_id: String) -> Result<So
 
 #[tauri::command]
 pub fn get_synthesis(space_id: String) -> Result<SynthesisDoc, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     Ok(storage::load_synthesis_doc(&dir, &space_id))
 }
 
 #[tauri::command]
 pub fn save_synthesis(space_id: String, doc: SynthesisDoc) -> Result<SynthesisDoc, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let mut updated = doc;
     updated.updated_at = Utc::now().to_rfc3339();
@@ -1026,6 +1043,7 @@ pub fn save_synthesis(space_id: String, doc: SynthesisDoc) -> Result<SynthesisDo
 
 #[tauri::command]
 pub async fn refresh_synthesis(space_id: String) -> Result<SynthesisDoc, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     let sources = db::list_sources(&conn)?;
@@ -1048,6 +1066,7 @@ pub async fn refresh_synthesis(space_id: String) -> Result<SynthesisDoc, String>
 
 #[tauri::command]
 pub async fn generate_conflicts(space_id: String) -> Result<SynthesisDoc, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     let sources = db::list_sources(&conn)?;
@@ -1070,6 +1089,7 @@ pub async fn generate_conflicts(space_id: String) -> Result<SynthesisDoc, String
 
 #[tauri::command]
 pub fn list_chat_sessions(space_id: String) -> Result<Vec<ChatSession>, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     let _ = db::ensure_default_session(&conn, &space_id)?;
@@ -1078,6 +1098,7 @@ pub fn list_chat_sessions(space_id: String) -> Result<Vec<ChatSession>, String> 
 
 #[tauri::command]
 pub fn create_chat_session(space_id: String, title: String) -> Result<ChatSession, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     db::create_chat_session(&conn, &space_id, &title)
@@ -1085,6 +1106,7 @@ pub fn create_chat_session(space_id: String, title: String) -> Result<ChatSessio
 
 #[tauri::command]
 pub fn list_chat_messages(space_id: String, session_id: String) -> Result<Vec<ChatMessage>, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     db::list_chat_messages(&conn, &session_id)
@@ -1097,6 +1119,7 @@ pub async fn ask_question(
     question: String,
     closed_book: bool,
 ) -> Result<ChatMessage, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     let sources = db::list_sources(&conn)?;
@@ -1191,6 +1214,7 @@ pub async fn save_message_as_note(
     title: String,
     content: String,
 ) -> Result<Source, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let source = add_text_source(app, space_id.clone(), title, content, Some("note".to_string())).await?;
     let (_settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
@@ -1200,6 +1224,7 @@ pub async fn save_message_as_note(
 
 #[tauri::command]
 pub async fn search_space(space_id: String, query: String) -> Result<Vec<SearchHit>, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
     let query_vec = if settings.llm.embedding_provider != "none" && !query.trim().is_empty() {
         llm::embed_texts(&settings.llm, &[query.clone()])
@@ -1215,6 +1240,7 @@ pub async fn search_space(space_id: String, query: String) -> Result<Vec<SearchH
 
 #[tauri::command]
 pub async fn rebuild_space_index(space_id: String) -> Result<usize, String> {
+    let _data_lease = crate::backup::data_lease()?;
     let (settings, dir) = read_settings_and_space_dir(&space_id)?;
     let conn = db::open_space_db(&dir)?;
     let sources = db::list_sources(&conn)?;

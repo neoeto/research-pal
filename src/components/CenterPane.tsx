@@ -67,6 +67,11 @@ export const CenterPane: React.FC<CenterPaneProps> = ({
   const [confirmDiscardSource, setConfirmDiscardSource] = useState(false);
   const sourceEditorRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    document.body.dataset.rpEditorOpen = String(editingSource || editingSecId !== null);
+    return () => { delete document.body.dataset.rpEditorOpen; };
+  }, [editingSource, editingSecId]);
+
   const canEditSource = Boolean(
     sourceDetail && ["md", "note", "txt"].includes(sourceDetail.source.sourceType)
   );

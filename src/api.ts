@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  BackupConfig, BackupStatus, BackupRecord, RestorePreview,
   BrowserWindowStatus,
   ChatMessage,
   ChatSession,
@@ -13,6 +14,16 @@ import type {
 } from "./types";
 
 export const api = {
+  getBackupStatus: () => invoke<BackupStatus>("get_backup_status"),
+  saveBackupConfig: (config: BackupConfig, webdavPassword: string | null, backupPassword: string | null, remember: boolean, allowPlaintext: boolean) =>
+    invoke<BackupStatus>("save_backup_config", { config, webdavPassword, backupPassword, remember, allowPlaintext }),
+  testBackupConnection: () => invoke<void>("test_backup_connection"),
+  runBackup: () => invoke<BackupStatus>("run_backup"),
+  listBackups: () => invoke<BackupRecord[]>("list_backups"),
+  prepareRestore: (id: string, password: string | null) => invoke<RestorePreview>("prepare_restore", { id, password }),
+  confirmRestore: (token: string) => invoke<void>("confirm_restore", { token }),
+  discardRestore: () => invoke<void>("discard_restore"),
+  rollbackRestore: () => invoke<void>("rollback_restore"),
   getSettings: () => invoke<AppSettings>("get_settings"),
   saveSettings: (
     settings: AppSettings,

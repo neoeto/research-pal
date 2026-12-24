@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { SOLID_SWATCHES, WALLPAPERS, isHexDark } from "../appearance";
 import type { AppSettings, ExtensionBridgeStatus, Space } from "../types";
+import { BackupSettings } from "./BackupSettings";
 import { Select } from "./Select";
 
 interface SettingsModalProps {
@@ -27,7 +28,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onRebuildIndex,
   onClose,
 }) => {
-  const [tab, setTab] = useState<"appearance" | "models" | "extension">(initialTab);
+  const [tab, setTab] = useState<"appearance" | "models" | "extension" | "backup">(initialTab);
   const [llm, setLlm] = useState(settings.llm);
   const [chatKeyInput, setChatKeyInput] = useState("");
   const [embedKeyInput, setEmbedKeyInput] = useState("");
@@ -205,6 +206,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ["appearance", "外观与背景"],
                 ["models", "模型与存储"],
                 ["extension", "浏览器插件"],
+                ["backup", "云端备份"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -233,7 +235,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        {tab === "appearance" ? (
+        {tab === "backup" ? <BackupSettings /> : tab === "appearance" ? (
           <div className="p-5 space-y-5 rp-scroll text-[12.5px]">
             {/* Liquid Glass Card */}
             <div
