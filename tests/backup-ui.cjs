@@ -14,6 +14,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback(){return seq++;},convertFileSrc:p=>p,
         async invoke(cmd,args){window.__calls.push({cmd,args});
           if(cmd==='get_settings')return structuredClone(settings);
+          if(cmd==='get_extension_status')return {enabled:false,running:false,host:'127.0.0.1',port:47832,hasToken:false,error:null};
+          if(cmd==='get_extension_token')return 'fixture-token';
           if(cmd==='list_spaces')return [];
           if(cmd==='get_backup_status')return structuredClone(state);
           if(cmd==='save_backup_config'){state.config=structuredClone(args.config);return structuredClone(state);}
@@ -28,7 +30,35 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     });
     await page.goto(process.env.RESEARCH_PAL_BASE_URL || 'http://127.0.0.1:1420');
     await page.getByRole('button',{name:/外观、模型/}).click();
-    await page.getByRole('button',{name:'云端备份',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'设置',exact:true});
+    await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    const initial=await dialog.boundingBox();
+    const categorySizes=[];
+    for(const name of ['外观与背景','模型与存储','浏览器插件','云端备份']) {
+      await page.getByRole('tab',{name,exact:true}).click();
+      await page.getByRole('tabpanel').waitFor();
+      const box=await dialog.boundingBox();categorySizes.push({category:name,width:box.width,height:box.height});
+      for(const k of ['x','y','width','height'])if(Math.abs(box[k]-initial[k])>1)throw Error('dialog moved or resized for '+name+': '+JSON.stringify(box));
+    }
+    const sidebar=page.getByRole('tablist',{name:'设置分类'});
+    const sidebarBefore=await sidebar.boundingBox();
+    const closeBefore=await page.getByRole('button',{name:'关闭设置'}).boundingBox();
+    await page.getByRole('tabpanel').evaluate(el => { el.scrollTop=el.scrollHeight; });
+    const sidebarAfter=await sidebar.boundingBox();
+    const closeAfter=await page.getByRole('button',{name:'关闭设置'}).boundingBox();
+    if(sidebarAfter.y!==sidebarBefore.y || closeAfter.y!==closeBefore.y)throw Error('sidebar or close button scrolled with content');
+    await page.getByRole('tab',{name:'外观与背景',exact:true}).click();
+    await page.getByRole('tab',{name:'外观与背景',exact:true}).press('ArrowDown');
+    if(await page.getByRole('tab',{name:'模型与存储',exact:true}).getAttribute('aria-selected')!=='true')throw Error('vertical tab keyboard navigation failed');
+    await page.setViewportSize({width:1024,height:700});
+    const small=await dialog.boundingBox();
+    for(const name of ['外观与背景','浏览器插件','云端备份']) {
+      await page.getByRole('tab',{name,exact:true}).click();
+      const box=await dialog.boundingBox();
+      if(box.height!==small.height || box.width!==small.width || box.y<0 || box.y+box.height>700)throw Error('unstable or clipped dialog on short viewport');
+    }
+    await page.setViewportSize({width:1440,height:1100});
+    await page.getByRole('tabpanel').evaluate(el => { el.scrollTop=0; });
     await page.getByRole('heading',{name:'将资料备份到自己的云端'}).waitFor();
     await page.getByRole('checkbox',{name:'上传前加密备份（推荐）'}).uncheck();
     if(await page.getByRole('button',{name:'保存设置 / 解锁'}).isEnabled())throw Error('plaintext save must require acknowledgement');
@@ -49,6 +79,6 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     const calls=await page.evaluate(()=>window.__calls.map(x=>x.cmd));
     for(const c of ['save_backup_config','test_backup_connection','run_backup','list_backups','prepare_restore','discard_restore'])if(!calls.includes(c))throw Error('missing flow: '+c);
     if(errors.length)throw Error(errors.join('\n'));
-    console.log(JSON.stringify({ok:true,flows:['plaintext acknowledgement','connection','backup','history','restore confirmation','cancel'],pageErrors:errors}));
+    console.log(JSON.stringify({ok:true,categorySizes,flows:['plaintext acknowledgement','connection','backup','history','restore confirmation','cancel'],pageErrors:errors}));
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exit(1)});

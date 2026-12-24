@@ -5,8 +5,16 @@ import type { AppSettings, ExtensionBridgeStatus, Space } from "../types";
 import { BackupSettings } from "./BackupSettings";
 import { Select } from "./Select";
 
+const SETTINGS_TABS = [
+  { id: "appearance", title: "外观与背景", description: "调整界面质感、配色与背景。", icon: "M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H13a1.5 1.5 0 0 1 0-3h2a6 6 0 0 0 0-12h-3Z M7.5 9h.01 M10.5 6h.01 M15 6h.01" },
+  { id: "models", title: "模型与存储", description: "配置对话、归纳与检索模型，管理本地索引。", icon: "M4 7h16M4 17h16M8 4v6M16 14v6 M4 12h16" },
+  { id: "extension", title: "浏览器插件", description: "连接 Chrome 插件，将网页资料收录到专题。", icon: "M9 4H4v6h2a2 2 0 1 1 0 4H4v6h6v-2a2 2 0 1 1 4 0v2h6v-6h-2a2 2 0 1 1 0-4h2V4h-6V3a2.5 2.5 0 1 0-5 0v1Z" },
+  { id: "backup", title: "云端备份", description: "配置 WebDAV 存储，备份与恢复整个资料库。", icon: "M7 18H6a4 4 0 0 1-.8-7.9 7 7 0 0 1 13.6 0A4 4 0 0 1 18 18h-1 M12 12v9m-3-3 3 3 3-3" },
+] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
+
 interface SettingsModalProps {
-  initialTab: "appearance" | "models" | "extension";
+  initialTab: SettingsTab;
   settings: AppSettings;
   activeSpace: Space | null;
   onChangeAppearance: (next: AppSettings["appearance"]) => void;
@@ -28,7 +36,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onRebuildIndex,
   onClose,
 }) => {
-  const [tab, setTab] = useState<"appearance" | "models" | "extension" | "backup">(initialTab);
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const category = SETTINGS_TABS.find(item => item.id === tab)!;
+  const handleCategoryKey = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next = index;
+    if (event.key === "ArrowDown") next = (index + 1) % SETTINGS_TABS.length;
+    else if (event.key === "ArrowUp") next = (index - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = SETTINGS_TABS.length - 1;
+    else return;
+    event.preventDefault();
+    setTab(SETTINGS_TABS[next].id);
+    document.getElementById(`settings-tab-${SETTINGS_TABS[next].id}`)?.focus();
+  };
   const [llm, setLlm] = useState(settings.llm);
   const [chatKeyInput, setChatKeyInput] = useState("");
   const [embedKeyInput, setEmbedKeyInput] = useState("");
@@ -183,60 +203,59 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }}
     >
       <div
-        className="rp-glass-modal w-full max-w-[680px] max-h-[90vh] rounded-2xl border flex flex-col overflow-hidden animate-in"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+        className="rp-glass-modal w-full max-w-[680px] h-[min(760px,90dvh)] rounded-2xl border flex overflow-hidden animate-in"
         style={{
           background: "var(--rp-surface)",
           borderColor: "var(--rp-border-strong)",
           boxShadow: "var(--rp-popover-shadow)",
         }}
       >
-        <div
-          className="px-5 py-3 border-b flex items-center justify-between gap-3 shrink-0"
-          style={{ borderColor: "var(--rp-border)" }}
+        <aside
+          className="w-[148px] max-sm:w-[132px] shrink-0 border-r flex flex-col min-h-0"
+          style={{ background: "var(--rp-surface-subtle)", borderColor: "var(--rp-border)" }}
         >
-          <div
-            className="flex items-center gap-1 p-0.5 rounded-lg border"
-            style={{
-              background: "var(--rp-surface-subtle)",
-              borderColor: "var(--rp-border)",
-            }}
-          >
-            {(
-              [
-                ["appearance", "外观与背景"],
-                ["models", "模型与存储"],
-                ["extension", "浏览器插件"],
-                ["backup", "云端备份"],
-              ] as const
-            ).map(([id, label]) => (
+          <h1 id="settings-title" className="px-5 pt-6 pb-5 text-[15px] font-semibold" style={{ color: "var(--rp-text)" }}>设置</h1>
+          <nav role="tablist" aria-label="设置分类" aria-orientation="vertical" className="min-h-0 overflow-y-auto px-2 space-y-1">
+            {SETTINGS_TABS.map(({ id, title, icon }, index) => (
               <button
+                type="button"
+                role="tab"
+                id={`settings-tab-${id}`}
+                aria-controls="settings-panel"
+                aria-selected={tab === id}
+                tabIndex={tab === id ? 0 : -1}
                 key={id}
                 onClick={() => setTab(id)}
-                className="px-3 py-1 rounded-md text-[12.5px] font-medium transition-colors"
+                onKeyDown={event => handleCategoryKey(event, index)}
+                className="w-full flex items-center gap-2.5 px-3 max-sm:px-2 py-2.5 rounded-lg text-[12.5px] font-medium text-left transition-colors hover:bg-[var(--rp-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rp-accent)] focus-visible:ring-inset"
                 style={{
-                  background: tab === id ? "var(--rp-surface)" : "transparent",
-                  color:
-                    tab === id ? "var(--rp-text)" : "var(--rp-text-secondary)",
-                  boxShadow:
-                    tab === id ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+                  background: tab === id ? "var(--rp-surface)" : undefined,
+                  color: tab === id ? "var(--rp-text)" : "var(--rp-text-secondary)",
+                  boxShadow: tab === id ? "0 1px 3px rgba(0,0,0,0.06), inset 0 0 0 1px var(--rp-border)" : undefined,
                 }}
               >
-                {label}
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={icon} /></svg>
+                <span className="whitespace-nowrap">{title}</span>
               </button>
             ))}
-          </div>
-
-          <button
-            onClick={onClose}
-            className="w-7 h-7 rounded-md flex items-center justify-center text-base leading-none"
-            style={{ color: "var(--rp-text-muted)" }}
-          >
-            ×
-          </button>
-        </div>
-
+          </nav>
+        </aside>
+        <div className="min-w-0 flex-1 flex flex-col min-h-0">
+          <header className="px-5 pt-5 pb-4 border-b flex items-start justify-between gap-3 shrink-0" style={{ borderColor: "var(--rp-border)" }}>
+            <div className="min-w-0">
+              <h2 id={`settings-heading-${tab}`} className="text-[15px] font-semibold leading-6" style={{ color: "var(--rp-text)" }}>{category.title}</h2>
+              <p className="mt-1 text-[12px] leading-5" style={{ color: "var(--rp-text-secondary)" }}>{category.description}</p>
+            </div>
+            <button type="button" aria-label="关闭设置" onClick={onClose} className="w-7 h-7 -mr-1 -mt-1 shrink-0 rounded-md flex items-center justify-center transition-colors hover:bg-[var(--rp-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rp-accent)]" style={{ color: "var(--rp-text-muted)" }}>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+            </button>
+          </header>
+          <section key={tab} id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`} tabIndex={0} className="min-h-0 flex-1 min-w-0 rp-scroll overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--rp-accent)]">
         {tab === "backup" ? <BackupSettings /> : tab === "appearance" ? (
-          <div className="p-5 space-y-5 rp-scroll text-[12.5px]">
+          <div className="p-5 space-y-5 text-[12.5px]">
             {/* Liquid Glass Card */}
             <div
               className="rounded-xl border p-4 space-y-3"
@@ -554,7 +573,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
         ) : tab === "models" ? (
-          <div className="p-5 space-y-4 rp-scroll text-[12.5px]">
+          <div className="p-5 space-y-4 text-[12.5px]">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-semibold" style={{ color: "var(--rp-text)" }}>
@@ -780,7 +799,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
         ) : (
-          <div className="p-5 space-y-4 rp-scroll text-[12.5px]">
+          <div className="p-5 space-y-4 text-[12.5px]">
             {/* Bridge status card */}
             <div
               className="rounded-xl border p-4 space-y-3"
@@ -1052,6 +1071,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
         )}
+          </section>
+        </div>
       </div>
     </div>
   );

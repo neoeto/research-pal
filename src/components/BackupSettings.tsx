@@ -57,7 +57,7 @@ export function BackupSettings() {
     setFeedback({ error: false, text: "设置已保存。请测试连接后开始备份。" });
   });
 
-  return <div className="overflow-y-auto px-5 py-5 space-y-5 text-[13px]" style={{ color: "var(--rp-text)" }}>
+  return <div className="px-5 py-5 space-y-5 text-[13px]" style={{ color: "var(--rp-text)" }}>
     <div><h3 className="font-semibold text-[15px]">将资料备份到自己的云端</h3>
       <p className="mt-1 leading-relaxed" style={{ color: "var(--rp-text-secondary)" }}>完整备份全部专题、原始文件、笔记、聊天和普通设置。API Key、登录凭据及扩展令牌始终排除，换机后需重新配置。</p></div>
     <fieldset disabled={busy} className="space-y-3 disabled:opacity-60">
