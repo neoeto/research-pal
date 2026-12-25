@@ -60,6 +60,7 @@ pub struct BackupConfig {
     pub url: String,
     pub username: String,
     pub directory: String,
+    pub folder_name: String,
     pub encrypted: bool,
     pub automatic: bool,
     pub retention: usize,
@@ -70,6 +71,7 @@ impl Default for BackupConfig {
             url: String::new(),
             username: String::new(),
             directory: "ResearchPal".into(),
+            folder_name: "research-pal-v1".into(),
             encrypted: true,
             automatic: false,
             retention: 10,
@@ -477,6 +479,7 @@ pub async fn save_backup_config(
         if s.config.url != config.url
             || s.config.username != config.username
             || s.config.directory != config.directory
+            || s.config.folder_name != config.folder_name
             || s.config.encrypted != config.encrypted
             || password_changed
         {

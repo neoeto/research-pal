@@ -51,6 +51,7 @@ export function BackupSettings() {
     if (document.body.dataset.rpEditorOpen === "true") throw new Error("请先保存或退出当前资料、总览的编辑，再进行整库恢复。");
   };
   const save = () => execute(async () => {
+    if (!config.folderName.trim()) throw new Error("请输入备份文件夹名称");
     if (password && password !== repeat) throw new Error("两次输入的备份密码不一致");
     const st = await api.saveBackupConfig(config, webdavPassword || null, password || null, remember, config.encrypted || allowPlaintext);
     setStatus(st); setConfig(st.config); setWebdavPassword(""); setPassword(""); setRepeat(""); setRecords(null);
@@ -66,8 +67,11 @@ export function BackupSettings() {
         <label className="block space-y-1"><span>用户名</span><input className={field} style={surface} value={config.username} onChange={e => update({ username: e.target.value })} autoComplete="off" /></label>
         <label className="block space-y-1"><span>WebDAV 密码</span><input className={field} style={surface} type="password" value={webdavPassword} onChange={e => setWebdavPassword(e.target.value)} placeholder={status.hasWebdavPassword ? "已设置，留空保持" : "输入服务登录密码"} autoComplete="new-password" /></label>
       </div>
-      <label className="block space-y-1"><span>远端目录</span><input className={field} style={surface} value={config.directory} onChange={e => update({ directory: e.target.value })} /></label>
-      <p className="text-[12px]" style={{ color: "var(--rp-text-muted)" }}>应用在此目录下创建 research-pal-v1 文件夹，仅管理自己的备份。要求有效的 HTTPS 证书。</p>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block space-y-1"><span>远端目录</span><input className={field} style={surface} value={config.directory} onChange={e => update({ directory: e.target.value })} /></label>
+        <label className="block space-y-1"><span>备份文件夹名称</span><input className={field} style={surface} value={config.folderName} onChange={e => update({ folderName: e.target.value })} placeholder="research-pal-v1" /></label>
+      </div>
+      <p className="text-[12px] leading-relaxed" style={{ color: "var(--rp-text-muted)" }}>备份位置：<span className="break-all">{[config.directory.replace(/^\/+|\/+$/g, ""), config.folderName].filter(Boolean).join("/")}/</span>。修改文件夹名称会切换备份位置，不会移动或删除原文件夹中的备份。要求有效的 HTTPS 证书。</p>
       <label className="flex items-center gap-2"><input type="checkbox" checked={config.encrypted} onChange={e => { update({ encrypted: e.target.checked }); setAllowPlaintext(false); }} />上传前加密备份（推荐）</label>
       {config.encrypted ? <div className="space-y-2">
         <div className="grid grid-cols-2 gap-3">

@@ -29,6 +29,7 @@ impl Dav {
             let path = format!("{}/", root.path());
             root.set_path(&path);
         }
+        validate_folder_name(&config.folder_name)?;
         let mut parts = vec![];
         for p in config.directory.trim_matches('/').split('/') {
             if p.is_empty() {
@@ -41,7 +42,10 @@ impl Dav {
             parts.push(p);
         }
         let mut collections = vec![];
-        for p in parts.into_iter().chain(std::iter::once("research-pal-v1")) {
+        for p in parts
+            .into_iter()
+            .chain(std::iter::once(config.folder_name.as_str()))
+        {
             root.path_segments_mut()
                 .map_err(|_| "WebDAV 路径无效")?
                 .pop_if_empty()
@@ -65,21 +69,18 @@ impl Dav {
         })
     }
     #[cfg(test)]
-    pub fn test_client(root: Url, certificate: reqwest::Certificate) -> Self {
-        Self {
-            collections: vec![root.clone()],
-            client: Client::builder()
-                .no_proxy()
-                .add_root_certificate(certificate)
-                .https_only(true)
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(10))
-                .build()
-                .unwrap(),
-            root,
-            username: "test".into(),
-            password: age::secrecy::SecretString::from("test".to_string()),
-        }
+    pub fn test_client(config: &BackupConfig, certificate: reqwest::Certificate) -> Self {
+        let mut dav =
+            Self::new(config, age::secrecy::SecretString::from("test".to_string())).unwrap();
+        dav.client = Client::builder()
+            .no_proxy()
+            .add_root_certificate(certificate)
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap();
+        dav
     }
     fn target(&self, name: &str) -> Result<Url> {
         if name.is_empty() {
@@ -293,4 +294,19 @@ pub fn valid_id(id: &str) -> bool {
                 .all(|(i, c)| if i == 8 { c == 'T' } else { c.is_ascii_digit() })
             && Uuid::parse_str(&s[16..]).is_ok()
     })
+}
+
+pub fn validate_folder_name(name: &str) -> Result<()> {
+    archive::safe_path(name)?;
+    if name.trim() != name
+        || name.len() > 255
+        || name.contains(['/', '%'])
+        || name.chars().any(char::is_control)
+    {
+        return Err(
+            "备份文件夹名称需为单个文件夹名，不含路径分隔符、百分号或首尾空格，长度不超过 255 字节"
+                .into(),
+        );
+    }
+    Ok(())
 }

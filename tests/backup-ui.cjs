@@ -8,7 +8,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.addInitScript(() => {
       const appearance={isDark:false,liquidGlass:true,glassOpacity:58,bgType:'preset',bgId:'mist-pastel',bgValue:'',bgIntensity:65};
       const settings={dataRoot:'/tmp/fixture',appearance,llm:{chatProvider:'openai',chatBaseUrl:'https://example.test/v1',chatModel:'test',embeddingProvider:'none',embeddingBaseUrl:'',embeddingModel:'',hasChatApiKey:false,hasEmbeddingApiKey:false,topK:6},extension:{enabled:false,port:47832,hasToken:false,autoNotify:false}};
-      const state={config:{url:'https://dav.example.test/',username:'user',directory:'ResearchPal',encrypted:true,automatic:false,retention:10},hasWebdavPassword:true,hasBackupPassword:true,busy:false,phase:'就绪',error:null,warning:null,lastSuccess:null,rollbackAvailable:false};
+      const state={config:{url:'https://dav.example.test/',username:'user',directory:'ResearchPal',folderName:'research-pal-v1',encrypted:true,automatic:false,retention:10},hasWebdavPassword:true,hasBackupPassword:true,busy:false,phase:'就绪',error:null,warning:null,lastSuccess:null,rollbackAvailable:false};
       window.__calls=[];let seq=1;
       window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
       window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback(){return seq++;},convertFileSrc:p=>p,
@@ -33,6 +33,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     const dialog=page.getByRole('dialog',{name:'设置',exact:true});
     await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
     const initial=await dialog.boundingBox();
+    if(initial.width!==860 || initial.height!==680)throw Error('settings should be 860 × 680 at full viewport');
     const categorySizes=[];
     for(const name of ['外观与背景','模型与存储','浏览器插件','云端备份']) {
       await page.getByRole('tab',{name,exact:true}).click();
@@ -60,10 +61,13 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.setViewportSize({width:1440,height:1100});
     await page.getByRole('tabpanel').evaluate(el => { el.scrollTop=0; });
     await page.getByRole('heading',{name:'将资料备份到自己的云端'}).waitFor();
+    await page.getByLabel('备份文件夹名称',{exact:true}).fill('我的研究备份');
     await page.getByRole('checkbox',{name:'上传前加密备份（推荐）'}).uncheck();
     if(await page.getByRole('button',{name:'保存设置 / 解锁'}).isEnabled())throw Error('plaintext save must require acknowledgement');
     await page.getByRole('checkbox',{name:'我了解并接受明文备份的风险'}).check();
     await page.getByRole('button',{name:'保存设置 / 解锁'}).click();
+    const savedFolder=await page.evaluate(()=>window.__calls.findLast(x=>x.cmd==='save_backup_config').args.config.folderName);
+    if(savedFolder!=='我的研究备份')throw Error('custom folder name was not saved');
     await page.getByRole('button',{name:'测试连接',exact:true}).click();
     await page.getByText('连接成功，上传、读取、列举和清理权限均已验证。').waitFor();
     await page.getByRole('button',{name:'立即备份',exact:true}).click();

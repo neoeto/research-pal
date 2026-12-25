@@ -312,10 +312,15 @@ async fn authenticated_https_webdav_stream_roundtrip_and_incomplete_filtering() 
     std::io::BufReader::new(server.0.stdout.take().unwrap())
         .read_line(&mut port)
         .unwrap();
-    let base = format!("https://localhost:{}/research-pal-v1/", port.trim());
-    let root = url::Url::parse(&base).unwrap();
+    let config = BackupConfig {
+        url: format!("https://localhost:{}/", port.trim()),
+        username: "test".into(),
+        directory: String::new(),
+        folder_name: "用户自定义 备份".into(),
+        ..Default::default()
+    };
     let certificate = reqwest::Certificate::from_pem(&fs::read(&cert).unwrap()).unwrap();
-    let dav = webdav::Dav::test_client(root, certificate);
+    let dav = webdav::Dav::test_client(&config, certificate);
     dav.test().await.unwrap();
     let file = temp.path().join("payload");
     fs::write(&file, b"complete archive bytes").unwrap();
@@ -349,10 +354,10 @@ async fn authenticated_https_webdav_stream_roundtrip_and_incomplete_filtering() 
         .download(&record.name(), &temp.path().join("short"), 1)
         .await
         .is_err());
-    fs::write(temp.path().join("research-pal-v1/unrelated.txt"), "keep").unwrap();
+    fs::write(temp.path().join("用户自定义 备份/unrelated.txt"), "keep").unwrap();
     dav.delete(&format!("{}.json", record.id)).await.unwrap();
     dav.delete(&record.name()).await.unwrap();
-    assert!(temp.path().join("research-pal-v1/unrelated.txt").exists());
+    assert!(temp.path().join("用户自定义 备份/unrelated.txt").exists());
     // Full encrypted pipeline: live WAL database -> snapshot -> age -> HTTPS -> verified staging -> directory switch.
     let source = tempfile::tempdir().unwrap();
     let (st, space, _wal) = fixture(source.path());
@@ -439,4 +444,44 @@ fn snapshot_does_not_silently_omit_corrupt_spaces() {
         &temp.path().join("archive")
     )
     .is_err());
+}
+
+#[test]
+fn old_backup_config_keeps_existing_folder() {
+    let old = r#"{"url":"https://example.test/","username":"user","directory":"ResearchPal","encrypted":true,"automatic":true,"retention":10}"#;
+    let config: BackupConfig = serde_json::from_str(old).unwrap();
+    assert_eq!(config.folder_name, "research-pal-v1");
+    let custom = BackupConfig {
+        folder_name: "我的研究 备份".into(),
+        ..config
+    };
+    let saved = serde_json::to_vec(&custom).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<BackupConfig>(&saved)
+            .unwrap()
+            .folder_name,
+        "我的研究 备份"
+    );
+}
+#[test]
+fn backup_folder_must_be_one_safe_name() {
+    for name in [
+        "",
+        ".",
+        "..",
+        "../escape",
+        "a/b",
+        "a\\b",
+        "%2e%2e",
+        " name",
+        "name ",
+        "a\n",
+    ] {
+        assert!(
+            webdav::validate_folder_name(name).is_err(),
+            "accepted {name:?}"
+        );
+    }
+    assert!(webdav::validate_folder_name("我的研究 备份").is_ok());
+    assert!(webdav::validate_folder_name(&"a".repeat(256)).is_err());
 }

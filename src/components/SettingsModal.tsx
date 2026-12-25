@@ -206,7 +206,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
-        className="rp-glass-modal w-full max-w-[680px] h-[min(760px,90dvh)] rounded-2xl border flex overflow-hidden animate-in"
+        className="rp-glass-modal w-full max-w-[860px] h-[min(680px,90dvh)] rounded-2xl border flex overflow-hidden animate-in"
         style={{
           background: "var(--rp-surface)",
           borderColor: "var(--rp-border-strong)",

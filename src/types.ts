@@ -169,6 +169,7 @@ export interface BackupConfig {
   url: string;
   username: string;
   directory: string;
+  folderName: string;
   encrypted: boolean;
   automatic: boolean;
   retention: number;
