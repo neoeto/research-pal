@@ -14,13 +14,33 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
   highlightQuote,
   jumpNonce,
 }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
+  const [pdfPage, setPdfPage] = useState<pdfjsLib.PDFPageProxy | null>(null);
   const [pageNum, setPageNum] = useState<number>(targetPage || 1);
   const [numPages, setNumPages] = useState<number>(0);
-  const [scale, setScale] = useState<number>(1.25);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [customScale, setCustomScale] = useState<number | null>(null);
   const [matchFound, setMatchFound] = useState<boolean>(false);
+
+  const pageWidth = pdfPage?.getViewport({ scale: 1 }).width || 0;
+  // Reserve the sheet's two border pixels so the entire page fits the viewport.
+  const fitScale = pageWidth > 0 && containerWidth > 2
+    ? (containerWidth - 2) / pageWidth
+    : 1;
+  const scale = customScale ?? fitScale;
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const observer = new ResizeObserver(() => {
+      setContainerWidth(container.clientWidth);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,36 +70,46 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
   }, [targetPage, jumpNonce, numPages]);
 
   useEffect(() => {
-    if (!pdfDoc || !canvasRef.current) return;
+    if (!pdfDoc) return;
+    let cancelled = false;
+    pdfDoc.getPage(pageNum).then((page) => {
+      if (!cancelled) setPdfPage(page);
+    }).catch((err) => console.error("PDF page load error:", err));
+    return () => { cancelled = true; };
+  }, [pdfDoc, pageNum]);
+
+  useEffect(() => {
+    if (!pdfPage || !canvasRef.current || containerWidth <= 2) return;
     let renderTask: pdfjsLib.RenderTask | null = null;
     let cancelled = false;
 
     (async () => {
-      const page = await pdfDoc.getPage(pageNum);
-      if (cancelled || !canvasRef.current) return;
+      const page = pdfPage;
       const viewport = page.getViewport({ scale });
-      const canvas = canvasRef.current;
+      const canvas = canvasRef.current!;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
       const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
+      canvas.width = Math.ceil(viewport.width * dpr);
+      canvas.height = Math.ceil(viewport.height * dpr);
+      canvas.style.width = `${viewport.width}px`;
+      canvas.style.height = `${viewport.height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       renderTask = page.render({ canvasContext: ctx, viewport });
       await renderTask.promise;
+      if (cancelled) return;
 
       // Render lightweight aligned text highlight overlay for matched quote tokens
       if (textLayerRef.current && highlightQuote && highlightQuote.trim().length > 2) {
         const layer = textLayerRef.current;
         layer.innerHTML = "";
-        layer.style.width = `${Math.floor(viewport.width)}px`;
-        layer.style.height = `${Math.floor(viewport.height)}px`;
+        layer.style.width = `${viewport.width}px`;
+        layer.style.height = `${viewport.height}px`;
 
         const tc = await page.getTextContent();
+        if (cancelled) return;
         const needle = highlightQuote.trim().toLowerCase().slice(0, 60);
         const tokens = needle
           .split(/\s+/)
@@ -128,10 +158,10 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
       cancelled = true;
       renderTask?.cancel();
     };
-  }, [pdfDoc, pageNum, scale, highlightQuote, jumpNonce]);
+  }, [pdfPage, containerWidth, scale, highlightQuote, jumpNonce]);
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 w-full space-y-3">
       {/* Toolbar */}
       <div
         className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[12px]"
@@ -172,7 +202,8 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
             </span>
           )}
           <button
-            onClick={() => setScale((s) => Math.max(0.75, +(s - 0.15).toFixed(2)))}
+            aria-label="缩小 PDF"
+            onClick={() => setCustomScale(Math.max(0.1, +(scale - 0.15).toFixed(2)))}
             className="w-6 h-6 rounded border"
             style={{ borderColor: "var(--rp-border)", color: "var(--rp-text)" }}
           >
@@ -182,19 +213,28 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
             {Math.round(scale * 100)}%
           </span>
           <button
-            onClick={() => setScale((s) => Math.min(2.2, +(s + 0.15).toFixed(2)))}
+            aria-label="放大 PDF"
+            onClick={() => setCustomScale(Math.min(2.2, +(scale + 0.15).toFixed(2)))}
             className="w-6 h-6 rounded border"
             style={{ borderColor: "var(--rp-border)", color: "var(--rp-text)" }}
           >
             +
           </button>
+          <button
+            onClick={() => setCustomScale(null)}
+            aria-pressed={customScale === null}
+            className="px-2 py-0.5 rounded border whitespace-nowrap"
+            style={{ borderColor: "var(--rp-border)", color: "var(--rp-text)" }}
+          >
+            适应宽度
+          </button>
         </div>
       </div>
 
       {/* Rendered PDF Sheet */}
-      <div className="overflow-x-auto flex justify-center py-2">
+      <div ref={containerRef} className="min-w-0 w-full overflow-x-auto flex py-2">
         <div
-          className="relative rounded-md border overflow-hidden"
+          className="relative shrink-0 mx-auto rounded-md border overflow-hidden"
           style={{
             background: "#FFFFFF",
             borderColor: "var(--rp-border)",
