@@ -249,7 +249,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
       </div>
 
       {/* Center: either active browser capture strip or Search trigger */}
-      {browserStatus.open ? (
+      {browserStatus.open && browserStatus.detached ? (
         <div
           className="hidden md:flex items-center gap-1.5 px-2 h-7 rounded-lg border text-[11.5px]"
           style={{
@@ -266,6 +266,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
             onClick={() => onBrowserNav("back")}
             className="px-1 opacity-75 hover:opacity-100"
             title="后退"
+            aria-label="后退"
           >
             ←
           </button>
@@ -273,6 +274,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
             onClick={() => onBrowserNav("forward")}
             className="px-1 opacity-75 hover:opacity-100"
             title="前进"
+            aria-label="前进"
           >
             →
           </button>
@@ -280,6 +282,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
             onClick={() => onBrowserNav("reload")}
             className="px-1 opacity-75 hover:opacity-100"
             title="刷新"
+            aria-label="刷新"
           >
             ↻
           </button>
@@ -298,6 +301,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
             onClick={onCloseBrowser}
             className="px-1 opacity-75 hover:opacity-100"
             title="关闭内置浏览器"
+            aria-label="关闭内置浏览器"
           >
             ×
           </button>
@@ -344,7 +348,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
             borderColor: "var(--rp-border)",
             color: "var(--rp-text)",
           }}
-          title="打开独立 WKWebView 内置浏览窗口（支持登录并收录）"
+          title="打开内置浏览器（支持登录并收录，可弹出独立窗口）"
         >
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
             <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeWidth="1.4" />

@@ -97,8 +97,12 @@ export const api = {
   readFileBase64: (filePath: string) =>
     invoke<string>("read_file_base64", { filePath }),
 
-  openBrowserWindow: (url: string) =>
+  openBrowserWindow: (url?: string) =>
     invoke<BrowserWindowStatus>("open_browser_window", { url }),
+  detachBrowserWindow: () =>
+    invoke<BrowserWindowStatus>("detach_browser_window"),
+  setBrowserBounds: (bounds: { x: number; y: number; width: number; height: number; visible: boolean }) =>
+    invoke<void>("set_browser_bounds", bounds),
   closeBrowserWindow: () => invoke<void>("close_browser_window"),
   browserStatus: () => invoke<BrowserWindowStatus>("browser_status"),
   browserNavigateAction: (action: "back" | "forward" | "reload") =>

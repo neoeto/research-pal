@@ -208,7 +208,7 @@ pub fn hide_quick_drop(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn show_main_window(app: AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("main") {
+    if let Some(win) = app.get_window("main") {
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
@@ -973,8 +973,28 @@ pub fn read_file_base64(file_path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn open_browser_window(app: AppHandle, url: String) -> Result<BrowserWindowStatus, String> {
-    browser::open_or_navigate_browser(&app, &url)
+pub async fn open_browser_window(
+    app: AppHandle,
+    url: Option<String>,
+) -> Result<BrowserWindowStatus, String> {
+    browser::open_or_navigate_browser(&app, url.as_deref())
+}
+
+#[tauri::command]
+pub async fn detach_browser_window(app: AppHandle) -> Result<BrowserWindowStatus, String> {
+    browser::detach_browser(&app)
+}
+
+#[tauri::command]
+pub fn set_browser_bounds(
+    app: AppHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    visible: bool,
+) -> Result<(), String> {
+    browser::set_browser_bounds(&app, x, y, width, height, visible)
 }
 
 #[tauri::command]

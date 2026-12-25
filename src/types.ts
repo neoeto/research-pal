@@ -153,6 +153,7 @@ export interface AppSettings {
 
 export interface BrowserWindowStatus {
   open: boolean;
+  detached: boolean;
   url: string;
   title: string;
 }

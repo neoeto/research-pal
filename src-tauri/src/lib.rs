@@ -32,7 +32,7 @@ fn bootstrap_default_space() {
 ## 一、专题完全隔离\n\n\
 每个调研专题都有独立的本地目录（raw/、sources/、synthesis/、notes/）和独立的 space.sqlite 索引库，可直接用 iCloud / Git 备份，也可配合 Obsidian 浏览。\n\n\
 ## 二、如何收录需要登录的网页\n\n\
-点击顶栏「内置浏览器」，在独立 WKWebView 窗口中访问目标网页并完成登录与 JS 渲染，然后点击主窗口顶部控制条的「收录此页」，宿主端将安全读取渲染后的 DOM 快照并自动建立索引。\n\n\
+点击顶栏「内置浏览器」，从右侧展开的半宽面板中访问目标网页并完成登录与 JS 渲染，然后点击面板顶部「收录此页」，宿主端将安全读取渲染后的 DOM 快照并自动建立索引。拖动面板左边缘可调整宽度，也可点击右上角按钮弹出为独立窗口。\n\n\
 ## 三、严格闭卷与出处核验\n\n\
 右侧问答默认开启「严格闭卷」模式，仅依据勾选资料作答并标注 [1]、[2] 引用角标。悬停角标可预览原文片段，点击即可在中栏高亮定位（PDF 自动跳转至对应页码）。\n\n\
 ## 四、混合检索与模型配置\n\n\
@@ -95,7 +95,7 @@ fn bootstrap_default_space() {
             models::SynthesisSection {
                 id: "core".to_string(),
                 title: "一、核心结论摘要".to_string(),
-                body: "本工具采用**本地可读目录 + SQLite 混合检索（FTS5 + 可选向量）**架构，内置独立 WKWebView 浏览窗口解决需登录网页的采集难题，并默认以「严格闭卷」策略保障回答可溯源 [1]。".to_string(),
+                body: "本工具采用**本地可读目录 + SQLite 混合检索（FTS5 + 可选向量）**架构，内置 WKWebView 浏览器解决需登录网页的采集难题，并默认以「严格闭卷」策略保障回答可溯源 [1]。".to_string(),
                 locked: true,
             },
             models::SynthesisSection {
@@ -122,6 +122,7 @@ pub fn run() {
     bootstrap_default_space();
 
     tauri::Builder::default()
+        .manage(browser::BrowserState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(
@@ -222,6 +223,8 @@ pub fn run() {
             commands::import_local_file,
             commands::read_file_base64,
             commands::open_browser_window,
+            commands::detach_browser_window,
+            commands::set_browser_bounds,
             commands::close_browser_window,
             commands::browser_status,
             commands::browser_navigate_action,

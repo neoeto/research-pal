@@ -291,6 +291,7 @@ pub struct CapturedPage {
 #[serde(rename_all = "camelCase")]
 pub struct BrowserWindowStatus {
     pub open: bool,
+    pub detached: bool,
     pub url: String,
     pub title: String,
 }

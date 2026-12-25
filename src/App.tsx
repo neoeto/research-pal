@@ -11,6 +11,7 @@ import { SearchModal } from "./components/SearchModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { SourcesPane } from "./components/SourcesPane";
 import { Titlebar } from "./components/Titlebar";
+import { BrowserDrawer } from "./components/BrowserDrawer";
 import type {
   AppSettings,
   BrowserWindowStatus,
@@ -85,6 +86,7 @@ export default function App() {
 
   const [browserStatus, setBrowserStatus] = useState<BrowserWindowStatus>({
     open: false,
+    detached: false,
     url: "",
     title: "",
   });
@@ -221,15 +223,33 @@ export default function App() {
     };
   }, []);
 
-  // Poll browser status only while open
+  // The browser can also be opened from Quick Drop, outside this React tree.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    listen<BrowserWindowStatus>("browser-status-changed", (event) => {
+      if (!disposed) setBrowserStatus(event.payload);
+    }).then(async (fn) => {
+      if (disposed) { fn(); return; }
+      unlisten = fn;
+      const status = await api.browserStatus();
+      if (!disposed) setBrowserStatus(status);
+    }).catch(() => {});
+    return () => { disposed = true; unlisten?.(); };
+  }, []);
+
+  // Poll page URL/title and detect closing a detached native window.
   useEffect(() => {
     if (!browserStatus.open) return;
+    let disposed = false;
     const id = setInterval(async () => {
-      const st = await api.browserStatus();
-      setBrowserStatus(st);
+      try {
+        const st = await api.browserStatus();
+        if (!disposed) setBrowserStatus(st);
+      } catch { /* Keep the current page during transient IPC failures. */ }
     }, 1500);
-    return () => clearInterval(id);
-  }, [browserStatus.open]);
+    return () => { disposed = true; clearInterval(id); };
+  }, [browserStatus.open, browserStatus.detached]);
 
   // Debounced background auto-synthesis (protects locked sections!)
   const scheduleAutoSynthesis = useCallback((spaceId: string) => {
@@ -426,12 +446,28 @@ export default function App() {
 
   const handleOpenBrowser = async (url?: string) => {
     try {
-      const st = await api.openBrowserWindow(url || "https://www.bing.com");
+      const st = await api.openBrowserWindow(url);
       setBrowserStatus(st);
-      showToast("已打开独立 WKWebView 浏览窗口，登录后点顶部「收录此页」");
     } catch (e) {
       showToast(String(e));
     }
+  };
+
+  const handleCloseBrowser = async () => {
+    try {
+      await api.closeBrowserWindow();
+      setBrowserStatus({ open: false, detached: false, url: "", title: "" });
+    } catch (e) { showToast(String(e)); }
+  };
+
+  const handleBrowserNav = async (action: "back" | "forward" | "reload") => {
+    try { setBrowserStatus(await api.browserNavigateAction(action)); }
+    catch (e) { showToast(String(e)); }
+  };
+
+  const handleDetachBrowser = async () => {
+    try { setBrowserStatus(await api.detachBrowserWindow()); }
+    catch (e) { showToast(String(e)); }
   };
 
   const handleCaptureBrowser = async () => {
@@ -770,14 +806,8 @@ export default function App() {
           onOpenSearch={() => setShowSearch(true)}
           onOpenBrowser={handleOpenBrowser}
           onCaptureBrowser={handleCaptureBrowser}
-          onCloseBrowser={async () => {
-            await api.closeBrowserWindow();
-            setBrowserStatus({ open: false, url: "", title: "" });
-          }}
-          onBrowserNav={async (action) => {
-            const st = await api.browserNavigateAction(action);
-            setBrowserStatus(st);
-          }}
+          onCloseBrowser={handleCloseBrowser}
+          onBrowserNav={handleBrowserNav}
           onToggleQuickDrop={() => api.toggleQuickDrop()}
           onOpenSettings={() =>
             setSettingsModal({ open: true, tab: "models" })
@@ -984,6 +1014,21 @@ export default function App() {
             </div>
           </div>
         </main>
+
+        {browserStatus.open && !browserStatus.detached && (
+          <BrowserDrawer
+            status={browserStatus}
+            capturing={capturingBrowser}
+            canCapture={!!activeSpaceId}
+            suspended={showAddSource || showSearch || settingsModal.open || isDraggingFiles}
+            onNavigate={handleOpenBrowser}
+            onNav={handleBrowserNav}
+            onCapture={handleCaptureBrowser}
+            onDetach={handleDetachBrowser}
+            onClose={handleCloseBrowser}
+            onError={showToast}
+          />
+        )}
       </div>
 
       {/* Modals */}

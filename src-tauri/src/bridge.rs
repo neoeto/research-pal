@@ -631,7 +631,7 @@ async fn handle_show_window(
     State(state): State<BridgeState>,
     body: Option<Json<ShowWindowBody>>,
 ) -> Response {
-    if let Some(win) = state.app.get_webview_window("main") {
+    if let Some(win) = state.app.get_window("main") {
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
